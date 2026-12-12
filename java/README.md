@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 [Architecture](docs/architecture.md) · [Migration inventory](docs/migration.md) · [Compatibility checks](docs/compatibility.md)
 
-DSH Java is an independent Java 21 port of [DeepSeek Harness](../README.md). Version **0.1.0** provides a CLI, a local Chinese Web client, an Electron launcher, a Java SDK and two stdio servers. It is under development and unaffiliated with DeepSeek.
+DSH Java is an independent Java 21 port of [DeepSeek Harness](../README.md). Version **0.2.0-SNAPSHOT** provides a CLI, a local Chinese Web client, an Electron launcher, a Java SDK and two stdio servers. It is under development and unaffiliated with DeepSeek.
 
 ## Run locally
 
@@ -38,7 +38,7 @@ Select the project with `--cwd`. Sessions default to `~/.dsh-java`. Override the
 | `headless` | Multi-turn chat, streams, retries and images | [Models](docs/llm.md) · [Images](docs/attachments.md) |
 | `headless --permission-mode workspace-write` | File editing, search and patches | [Tools and approvals](docs/tools.md) |
 | `headless --plugin-dir`, `--skills-dir`, `--mcp-command`, `--lsp-command` | Java SPI, skills, MCP, Cordis tool bridge and LSP queries | [Plugins](docs/plugins.md) · [Language servers](docs/tools.md) |
-| `session` | Listing, history import and V4 export | [Sessions](docs/sessions.md) |
+| `session` | Search, statistics, pagination, archives, replay, import and export | [Sessions](docs/sessions.md) |
 | `workflow`, `jobs` | Parallel phases, due jobs, cancellation and recovery | [Workflows](docs/architecture.md) · [Queue](docs/jobs.md) |
 | `sdk`, `sdk-minimal`, `acp` | Java client, SDK JSON-RPC, ACP v1 subset | [Protocols and clients](docs/rpc.md) |
 | `web`, Electron | Chinese UI, session search, tool history and cancellation | [Web](docs/web.md) · [Desktop](docs/desktop.md) |
@@ -47,9 +47,9 @@ Access defaults to read-only. Enabling workspace writes allows the model to modi
 
 ## Compatibility
 
-- The Java core and embedded UI run without Node.js. The UI uses local HTTP and NDJSON streams. The original React plugins, Typert WebSocket protocol and complete desktop host remain pending.
-- Import covers dialogue and tool history from V0–V4. Historical attachments, execution permissions, stream timing and subagent relationships are not restored.
-- The upstream TypeScript and Python SDKs support text chat and resumption through a launcher adapter. Client approvals, full plugin injection, remote workspaces, OS sandboxing and original automation still have gaps.
-- The [372-package inventory](docs/migration.md) tracks this workspace. Partial support covers specific tested behavior.
+- The default UI runs independently. `web --ui original` uses this repository’s Node.js and React build for text chat in the launch workspace. Both interfaces keep separate histories.
+- [Provider settings](docs/llm.md) cover DeepSeek and `--provider openai`. SDK and ACP processes can opt into workspace writes with client approval on each operation.
+- [Plan mode](docs/planning.md) restricts workspace access to reads. The [packaging script](docs/packaging.md) produces a portable ZIP and an application with a bundled runtime for the current platform.
+- The [372-package inventory](docs/migration.md) describes tested behavior. Gaps remain in attachments, desktop hosting, extensions and session semantics.
 
 Distributed under the [MIT license](LICENSE) with the upstream copyright notice. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

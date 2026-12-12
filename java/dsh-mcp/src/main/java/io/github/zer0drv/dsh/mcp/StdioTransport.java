@@ -24,8 +24,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static io.github.zer0drv.dsh.core.Json.MAPPER;
 
 /** One line per JSON-RPC frame. A stalled reader or writer must never strand the caller. */
-final class StdioTransport implements AutoCloseable {
-    private static final int MAX_FRAME = 4 * 1024 * 1024;
+final class StdioTransport implements McpTransport {
     private static final Set<String> ENV = Set.of("PATH", "LANG", "LC_ALL", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR");
     private final Process process;
     private final Thread writer;
@@ -42,24 +41,20 @@ final class StdioTransport implements AutoCloseable {
         Thread.ofVirtual().name("mcp-reader").start(this::readLoop);
     }
 
-    void notify(String method, ObjectNode params) throws IOException {
+    @Override
+    public void notify(String method, ObjectNode params) throws IOException {
         send(envelope().put("method", method).set("params", params));
     }
 
-    JsonNode request(String method, ObjectNode params, Duration timeout) throws IOException, InterruptedException {
+    @Override
+    public JsonNode request(String method, ObjectNode params, Duration timeout) throws IOException, InterruptedException {
         long id = ids.incrementAndGet();
         var future = new CompletableFuture<JsonNode>();
         pending.put(id, future);
         try {
             send(envelope().put("id", id).put("method", method).set("params", params));
             var result = future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-            if (result.has("error")) {
-                var error = result.get("error");
-                throw new IOException("MCP " + method + " failed (" + error.path("code").asInt()
-                        + "): " + error.path("message").asText());
-            }
-            if (!result.path("result").isObject()) throw new IOException("Invalid MCP result for " + method);
-            return result.get("result");
+            return McpTransport.result(method, result);
         } catch (InterruptedException interrupted) {
             try {
                 notify("notifications/cancelled", MAPPER.createObjectNode().put("requestId", id));

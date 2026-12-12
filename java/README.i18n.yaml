@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write java/README.md
 /dsh-java:
-  en: 529c0f0ca5cfb5b3
-  zh: 96872f8634c24d39
+  en: ece92219fbdee9f9
+  zh: 7538bd62a1bf2a1c
 /dsh-java/run-locally:
   en: 2b1583bb18e5d170
   zh: fb5ee6d67dd25208
@@ -12,8 +12,8 @@
   en: e06a6e9c4fa81fff
   zh: 718c1b449a39a8af
 /dsh-java/features:
-  en: 23bd6ed4008a4a23
-  zh: 88b4a51a3bfd71f4
+  en: bc672bfe45d0118b
+  zh: 3b621b5cbf4c2fa9
 /dsh-java/compatibility:
-  en: ae065afc9ba09167
-  zh: 0ec74f83e395270a
+  en: 66be308d39b2de07
+  zh: 098d97122ebcaf6b

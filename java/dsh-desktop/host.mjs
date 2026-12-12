@@ -16,6 +16,7 @@ export function javaArgs(args, cwd = process.env.INIT_CWD || process.cwd()) {
       demo: { type: 'boolean' },
       cwd: { type: 'string' },
       home: { type: 'string' },
+      provider: { type: 'string' },
       model: { type: 'string' },
       effort: { type: 'string' },
       'max-steps': { type: 'string' }
@@ -25,7 +26,7 @@ export function javaArgs(args, cwd = process.env.INIT_CWD || process.cwd()) {
     '--cwd', resolve(cwd, values.cwd || '.')];
   if (values.demo) result.push('--demo');
   if (values.home) result.push('--home', resolve(cwd, values.home));
-  for (const key of ['model', 'effort', 'max-steps']) {
+  for (const key of ['provider', 'model', 'effort', 'max-steps']) {
     if (values[key] !== undefined) result.push('--' + key + '=' + values[key]);
   }
   return result;

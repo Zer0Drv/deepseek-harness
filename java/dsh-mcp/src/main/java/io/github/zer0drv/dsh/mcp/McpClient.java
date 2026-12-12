@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.zer0drv.dsh.core.Tool;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -18,41 +19,75 @@ import java.util.StringJoiner;
 
 import static io.github.zer0drv.dsh.core.Json.MAPPER;
 
-/** A trusted, explicitly configured local MCP server. The process is owned by this client. */
+/** An explicitly configured stdio or Streamable HTTP MCP connection. */
 public final class McpClient implements AutoCloseable {
     private static final List<String> VERSIONS = List.of("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05");
-    private final StdioTransport transport;
-    private final List<Tool> tools;
+    private final McpTransport transport;
+    private final String namespace;
+    private final boolean supportsTools;
+    private final boolean supportsResources;
+    private volatile List<Tool> tools;
 
     public McpClient(List<String> command, Path cwd) throws IOException, InterruptedException {
         this("local", command, cwd);
     }
 
     public McpClient(String namespace, List<String> command, Path cwd) throws IOException, InterruptedException {
+        this(validateNamespace(namespace), open(command, cwd));
+    }
+
+    public McpClient(URI endpoint) throws IOException, InterruptedException {
+        this("remote", endpoint);
+    }
+
+    public McpClient(String namespace, URI endpoint) throws IOException, InterruptedException {
+        this(validateNamespace(namespace), new HttpTransport(endpoint));
+    }
+
+    private static String validateNamespace(String namespace) {
         if (namespace == null || !namespace.matches("[A-Za-z0-9_-]{1,32}")) {
             throw new IllegalArgumentException("Invalid MCP server namespace");
         }
+        return namespace;
+    }
+
+    private static McpTransport open(List<String> command, Path cwd) throws IOException {
         if (command.isEmpty() || command.getFirst().isBlank()) {
             throw new IllegalArgumentException("MCP command must specify an executable");
         }
-        transport = new StdioTransport(command, cwd);
+        return new StdioTransport(command, cwd);
+    }
+
+    private McpClient(String namespace, McpTransport transport) throws IOException, InterruptedException {
+        this.namespace = namespace;
+        this.transport = transport;
         try {
             var hello = MAPPER.createObjectNode().put("protocolVersion", VERSIONS.getFirst());
-            hello.putObject("clientInfo").put("name", "dsh-java").put("version", "0.1.0");
+            hello.putObject("clientInfo").put("name", "dsh-java").put("version", "0.2.0-SNAPSHOT");
             hello.putObject("capabilities");
             var reply = transport.request("initialize", hello, Duration.ofSeconds(15));
             if (!VERSIONS.contains(reply.path("protocolVersion").asText())) {
                 throw new IOException("Unsupported MCP protocol version");
             }
             transport.notify("notifications/initialized", MAPPER.createObjectNode());
-            tools = reply.path("capabilities").has("tools") ? discover(namespace) : List.of();
+            supportsTools = reply.path("capabilities").has("tools");
+            supportsResources = reply.path("capabilities").has("resources");
+            refresh();
         } catch (IOException | InterruptedException | RuntimeException failure) {
             close();
             throw failure;
         }
     }
 
-    /** Snapshot of all advertised tools at connection time. */
+    /** Publish only after all pages have arrived and validated successfully. */
+    public synchronized void refresh() throws IOException, InterruptedException {
+        var next = new ArrayList<Tool>();
+        if (supportsTools) next.addAll(discover(namespace));
+        if (supportsResources) next.addAll(ResourceTool.forServer(transport, namespace));
+        tools = List.copyOf(next);
+    }
+
+    /** Snapshot of the last successful discovery. */
     public List<Tool> tools() {
         return tools;
     }
@@ -106,7 +141,7 @@ public final class McpClient implements AutoCloseable {
         }
     }
 
-    private record RemoteTool(StdioTransport transport, String name, String raw, String description,
+    private record RemoteTool(McpTransport transport, String name, String raw, String description,
                               ObjectNode schema) implements Tool {
         @Override
         public ObjectNode schema() {

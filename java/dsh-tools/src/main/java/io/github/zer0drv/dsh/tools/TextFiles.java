@@ -70,6 +70,47 @@ final class TextFiles {
         return output.toString();
     }
 
+    /** The editor counts an empty line after a final newline. Avoid allocating an array for every line. */
+    synchronized String view(Path file, int first, int last) throws IOException {
+        String text = load(file);
+        int lineCount = 1 + (int) text.chars().filter(c -> c == '\n').count();
+        if (last == -1) last = lineCount;
+        if (first < 1 || last > lineCount || last < first) {
+            throw new IllegalArgumentException("view_range must be within lines 1.." + lineCount);
+        }
+        var output = new StringBuilder();
+        int start = 0;
+        for (int line = 1; line <= last; line++) {
+            int end = text.indexOf('\n', start);
+            if (end == -1) end = text.length();
+            if (line >= first) {
+                if (output.length() >= 16_000) {
+                    output.append("[truncated]");
+                    break;
+                }
+                output.append(line).append('\t').append(shortLine(text.substring(start, end))).append('\n');
+            }
+            start = end + 1;
+        }
+        observations.put(file, digest(text));
+        return output.toString();
+    }
+
+    synchronized String insert(Path file, int line, String content) throws IOException {
+        String text = observed(file);
+        if (line < 0) throw new IllegalArgumentException("insert_line cannot be negative");
+        int start = 0;
+        for (int i = 0; i < line; i++) {
+            int end = text.indexOf('\n', start);
+            if (end == -1) {
+                if (i == line - 1) return write(file, text + "\n" + content, false);
+                throw new IllegalArgumentException("insert_line exceeds file length");
+            }
+            start = end + 1;
+        }
+        return write(file, text.substring(0, start) + content + "\n" + text.substring(start), false);
+    }
+
     static String shortLine(String line) {
         if (line.length() <= 2000) return line;
         int end = Character.isHighSurrogate(line.charAt(1999)) ? 1999 : 2000;

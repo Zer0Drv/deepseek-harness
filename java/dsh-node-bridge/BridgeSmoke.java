@@ -23,13 +23,13 @@ class BridgeSmoke {
             createRuntimeFixture(payload);
             var config = MAPPER.createObjectNode().put("upstream", upstream.toString());
             var plugins = config.putArray("plugins");
-            plugins.addObject().put("module", here.resolve("echo.mjs").toString())
+            var echoConfig = plugins.addObject().put("module", here.resolve("echo.mjs").toString())
                     .putObject("config").put("prefix", "Echo ");
-            plugins.addObject().put("module", upstream.resolve(
-                    "packages/skill/tool-workspace-dependencies/lib/index.js").toString())
+            plugins.addObject().put("name", "disabled-and-missing").put("disabled", true);
+            plugins.addObject().put("name", "@deepseek-ai/dsh-tool-workspace-dependencies")
                     .putObject("config").put("source", payload.toString());
             Path file = Files.writeString(tmp.resolve("config.json"), config.toString());
-            var command = List.of("node", here.resolve("bridge.mjs").toString(), "--trust", file.toString());
+            var command = List.of("node", here.resolve("bridge.mjs").toString(), "--trust", file.toString(), "--watch-config");
             try (var client = new McpClient(command, tmp)) {
                 Tool echo = find(client, "echo");
                 String result = echo.execute(MAPPER.createObjectNode().put("text", "你好"));
@@ -45,7 +45,19 @@ class BridgeSmoke {
                 if (!"1.2.3".equals(output.at("/pythonDistributions/demo").asText())) {
                     throw new AssertionError(output);
                 }
-                System.out.println("Passed Cordis echo, argument validation and upstream tool execution.");
+                Files.writeString(file, "{}");
+                try {
+                    client.refresh();
+                    throw new AssertionError("Invalid plugin configuration was accepted");
+                } catch (IOException expected) {
+                    if (!expected.getMessage().contains("Cordis configuration")) throw expected;
+                }
+                echoConfig.put("prefix", "Reload ");
+                Files.writeString(file, config.toString());
+                client.refresh();
+                String updated = echo.execute(MAPPER.createObjectNode().put("text", "世界"));
+                if (!"Reload 世界".equals(updated)) throw new AssertionError(updated);
+                System.out.println("Passed Cordis echo, validation, named upstream tool and config reload.");
             }
         } finally {
             try (var entries = Files.walk(tmp)) {

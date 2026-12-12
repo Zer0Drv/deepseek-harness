@@ -61,9 +61,18 @@ public final class HarnessSdk implements AutoCloseable {
             return runtime.run(id, workspace, prompt, Objects.requireNonNull(events));
         }
 
+        /** Configure model and optional host callbacks for this turn only. */
+        public String run(String prompt, Consumer<ObjectNode> events, Harness.TurnOptions options) throws Exception {
+            return runtime.run(id, workspace, prompt, Objects.requireNonNull(events), Objects.requireNonNull(options));
+        }
+
         /** Cancel with Future.cancel(true) to interrupt this turn only. */
         public Future<String> runAsync(String prompt, Consumer<ObjectNode> events) {
             return executor.submit(() -> run(prompt, events));
+        }
+
+        public Future<String> runAsync(String prompt, Consumer<ObjectNode> events, Harness.TurnOptions options) {
+            return executor.submit(() -> run(prompt, events, options));
         }
     }
 

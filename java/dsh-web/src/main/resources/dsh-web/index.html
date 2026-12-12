@@ -29,7 +29,10 @@
     <label class="search"><svg><use href="#search"/></svg>
       <input type="search" id="query" placeholder="搜索历史对话" aria-label="搜索历史对话"><kbd>⌘ K</kbd>
     </label>
-    <h2>最近对话</h2>
+    <div class="session-tabs">
+      <h2 id="list-title">最近对话</h2>
+      <button class="quiet" id="archived" aria-pressed="false">已归档</button>
+    </div>
     <nav id="sessions" aria-label="最近对话"></nav>
     <div class="workspace"><svg><use href="#folder"/></svg>
       <div><small>当前工作区</small><strong id="directory">正在读取…</strong></div>
@@ -39,6 +42,7 @@
     <header>
       <button class="quiet" id="expand" aria-label="显示侧栏"><svg><use href="#panel"/></svg></button>
       <strong id="title">新对话</strong>
+      <button class="quiet" id="archive" hidden>归档</button>
       <span id="status" role="status">正在连接</span>
     </header>
     <div id="scroll">
@@ -66,6 +70,7 @@
         <textarea id="prompt" rows="1" placeholder="输入问题，或描述一个任务…" aria-label="消息内容" required></textarea>
         <div class="actions">
           <span id="mode">DSH Java</span>
+          <select id="model" aria-label="模型" hidden></select>
           <small>Enter 发送 · Shift + Enter 换行</small>
           <button id="send" aria-label="发送" disabled><svg><use href="#up"/></svg></button>
           <button id="cancel" type="button" aria-label="停止生成" hidden><svg><use href="#stop"/></svg></button>

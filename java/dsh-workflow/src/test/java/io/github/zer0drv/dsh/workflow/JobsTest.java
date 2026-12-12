@@ -42,7 +42,7 @@ class JobsTest {
                 case "stop" -> throw new AssertionError("Simulate abrupt worker termination");
                 case "blocked" -> {
                     started.countDown();
-                    assertTrue(release.await(5, TimeUnit.SECONDS));
+                    assertTrue(release.await(30, TimeUnit.SECONDS));
                     yield "released";
                 }
                 case "fail" -> throw new IOException("untrusted detail");
@@ -89,9 +89,10 @@ class JobsTest {
                 assertTrue(started.await(3, TimeUnit.SECONDS));
                 assertEquals(0, peer.workDue());
                 assertEquals("running", peer.list().at("/0/status").asText());
-                assertFalse(peer.cancel(active));
                 assertTrue(peer.cancel(cancel));
                 peer.submit("new", Instant.EPOCH);
+                assertTrue(peer.cancel(active));
+                assertEquals("cancelled", peer.await(active, 3000).path("status").asText());
             } finally {
                 release.countDown();
             }
@@ -100,6 +101,59 @@ class JobsTest {
         assertEquals(List.of("blocked"), log);
         assertEquals(1, peer.workDue());
         assertEquals(List.of("blocked", "new"), log);
+    }
+
+    /** Run a second JVM that shares no in-memory cancellation state with the worker. */
+    public static void main(String[] args) throws Exception {
+        var peer = new Jobs(new JobsTest().harness, Path.of(args[0]), Path.of(args[1]));
+        if (!peer.cancel(args[2])) throw new IOException("Cancellation was not accepted");
+    }
+
+    @Test void cancelsRunningTaskFromAnotherProcess() throws Exception {
+        String id = jobs.submit("blocked", Instant.EPOCH);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var run = pool.submit(jobs::workDue);
+            try {
+                assertTrue(started.await(5, TimeUnit.SECONDS));
+                String bin = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
+                var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", bin).toString(),
+                        "-cp", System.getProperty("java.class.path"), JobsTest.class.getName(),
+                        home.toString(), cwd.toString(), id).inheritIO().start();
+                try {
+                    assertTrue(process.waitFor(12, TimeUnit.SECONDS));
+                    assertEquals(0, process.exitValue());
+                } finally {
+                    if (process.isAlive()) process.destroyForcibly();
+                }
+                assertEquals("cancelled", jobs.await(id, 5000).path("status").asText());
+                assertEquals("cancelling", jobs.log(id).at("/3/status").asText());
+                assertEquals(1, run.get(5, TimeUnit.SECONDS));
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
+    @Test void continuousWorkerWaitAndTransitionHistory() throws Exception {
+        String id = jobs.submit("hello", Instant.EPOCH);
+        Jobs peer = new Jobs(harness, home, cwd);
+        assertEquals("queued", peer.await(id, 0).path("status").asText());
+        assertThrows(IOException.class, () -> new Jobs(harness, home, tmp).status(id));
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var worker = pool.submit(() -> { jobs.workContinuously(25); return null; });
+            try {
+                assertEquals("hello OK", peer.await(id, 3000).path("result").asText());
+                var entries = peer.log(id);
+                assertEquals("queued", entries.at("/0/status").asText());
+                assertEquals("completed", entries.at("/3/status").asText());
+                assertEquals(3, entries.at("/3/seq").asLong());
+                assertFalse(peer.cancel(id));
+                String next = peer.submit("again", Instant.EPOCH);
+                assertEquals("completed", peer.await(next, 3000).path("status").asText());
+            } finally {
+                worker.cancel(true);
+            }
+        }
     }
 
     @Test void neverReplaysAnAbandonedTask() throws Exception {

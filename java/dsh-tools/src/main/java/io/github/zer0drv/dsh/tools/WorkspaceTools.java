@@ -2,6 +2,7 @@ package io.github.zer0drv.dsh.tools;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.zer0drv.dsh.core.Tool;
+import io.github.zer0drv.dsh.security.ShellSandbox;
 import io.github.zer0drv.dsh.security.Workspace;
 
 import java.nio.file.Files;
@@ -13,15 +14,34 @@ import java.util.function.Predicate;
 import static io.github.zer0drv.dsh.core.Json.MAPPER;
 
 /** Create one registry per session. Only expose capabilities that the host enabled. */
-public final class WorkspaceTools {
+public final class WorkspaceTools implements AutoCloseable {
     private final Workspace workspace;
     private final TextFiles files;
     private final Search search;
+    private final ShellSandbox sandbox;
+    private final PersistentShell persistent;
 
     public WorkspaceTools(Path cwd, String permissionMode, Predicate<String> approve) {
+        this(cwd, permissionMode, approve, "off");
+    }
+
+    /** The trusted host chooses a sandbox once. Tool arguments cannot change it. */
+    public WorkspaceTools(Path cwd, String permissionMode, Predicate<String> approve, String shellSandbox) {
+        this(cwd, permissionMode, approve, shellSandbox, false);
+    }
+
+    /** Persistent mode retains shell state until the owning turn closes this registry. */
+    public WorkspaceTools(Path cwd, String permissionMode, Predicate<String> approve, String shellSandbox,
+                          boolean persistentShell) {
+        sandbox = new ShellSandbox(shellSandbox);
         workspace = new Workspace(cwd, permissionMode, approve);
         files = new TextFiles(workspace);
         search = new Search(workspace);
+        persistent = persistentShell ? new PersistentShell(workspace, sandbox) : null;
+    }
+
+    @Override public void close() throws java.io.IOException, InterruptedException {
+        if (persistent != null) persistent.close();
     }
 
     public List<Tool> tools() {
@@ -38,6 +58,7 @@ public final class WorkspaceTools {
                 args -> search.find(path(args, "path"), args.path("include").asText("*"),
                         args.get("pattern").textValue()), "pattern", "include?", "path?"));
         if (workspace.writable()) {
+            tools.add(new StringEditor(workspace, files, search));
             tools.add(tool("write", "Create or replace a UTF-8 file. Read existing files before writing.",
                     args -> files.write(target(args), args.get("content").textValue(), false), "file_path", "content"));
             tools.add(tool("edit", "Replace a unique literal or all occurrences after reading the file.",
@@ -51,8 +72,14 @@ public final class WorkspaceTools {
                     """, args -> new Patch(workspace, files).apply(args.get("input").textValue()), "input"));
         }
         if (workspace.shellEnabled() && Files.isExecutable(Path.of("/bin/bash"))) {
-            tools.add(tool("bash", "Execute an unsandboxed command after one-time approval. Timeout up to 120000 ms.",
-                    args -> Shell.run(workspace, path(args, "workdir"), args.get("command").textValue(),
+            if (persistent != null) {
+                tools.add(tool("bash", "Persistent Bash within this turn. State persists until exit, timeout or cancellation. "
+                        + "Approval per command. No interactive input. Shell write sandbox: " + sandbox.backend(),
+                        args -> persistent.run(args.get("command").textValue(), positive(args, "timeoutMs", 30_000, 120_000)),
+                        "description", "command", "timeoutMs?:integer"));
+            } else tools.add(tool("bash", "Execute Bash after one-time approval. Shell write sandbox: "
+                    + sandbox.backend() + ". Timeout up to 120000 ms.",
+                    args -> Shell.run(workspace, sandbox, path(args, "workdir"), args.get("command").textValue(),
                             positive(args, "timeoutMs", 30_000, 120_000)),
                     "description", "command", "workdir?", "timeoutMs?:integer"));
         }

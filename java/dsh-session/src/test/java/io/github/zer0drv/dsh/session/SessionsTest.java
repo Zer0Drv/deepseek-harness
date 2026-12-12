@@ -114,6 +114,9 @@ class SessionsTest {
                 assertEquals(0x28, bytes[0]);
             }
             String imported = store().importLog(export, cwd);
+            Path original = cwd.resolve("original" + suffix);
+            store().exportOriginal(imported, cwd, original);
+            assertArrayEquals(bytes, Files.readAllBytes(original));
             assertNotEquals(id, imported);
             assertEquals(store().history(id, cwd), store().history(imported, cwd));
             assertThrows(IOException.class, () -> store().exportLog(id, cwd, export));
@@ -165,7 +168,8 @@ class SessionsTest {
         try (var paths = Files.walk(root, 2)) {
             var fixtures = paths.filter(p -> p.getFileName().toString().matches("session([.][0-9]+)?([.]v[1-4])?[.]jsonl"))
                     .sorted().toList();
-            assertFalse(fixtures.isEmpty());
+            assertEquals(407, fixtures.size(), "Review baseline changes to the upper-level session samples");
+            assertEquals(161, fixtures.stream().filter(f -> f.endsWith("session.v4.jsonl")).count());
             return fixtures.stream().map(file -> DynamicTest.dynamicTest(root.relativize(file).toString(),
                     () -> checkFixture(file)));
         }
@@ -174,6 +178,23 @@ class SessionsTest {
     private void checkFixture(Path fixture) throws IOException {
         String id = store().importLog(fixture, cwd);
         var messages = store().history(id, cwd);
+        assertEquals(messages, store().replay(id, cwd));
+        Path original = cwd.resolve(id + ".original");
+        store().exportOriginal(id, cwd, original);
+        assertArrayEquals(Files.readAllBytes(fixture), Files.readAllBytes(original));
+        if (fixture.toString().endsWith(".v4.jsonl")) {
+            var source = Files.readAllLines(fixture);
+            var journal = store().events(id, cwd, -1, 1000);
+            assertFalse(journal.get("hasMore").asBoolean());
+            var entries = journal.path("events");
+            assertEquals(source.size() - 1, entries.size());
+            for (int i = 0; i < entries.size(); ++i) {
+                var stored = entries.get(i);
+                assertEquals(i, stored.get("seq").intValue());
+                var expected = MAPPER.readTree(source.get(i + 1));
+                expected.properties().forEach(e -> assertEquals(e.getValue(), stored.get(e.getKey())));
+            }
+        }
         int expectedAssistants = 0;
         int expectedResults = 0;
         for (String line : Files.readAllLines(fixture)) {

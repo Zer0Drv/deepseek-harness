@@ -87,4 +87,87 @@ class LspToolTest {
             assertThrows(IOException.class, () -> LspConnection.read(new ByteArrayInputStream(data.getBytes(US_ASCII))));
         }
     }
+
+    private static List<String> diagnosticCommand(String mode) {
+        var command = mock(mode);
+        command.set(command.indexOf(MockLanguageServer.class.getName()), DiagnosticServer.class.getName());
+        return command;
+    }
+
+    @Test void readPullAndPushDiagnostics() throws Exception {
+        Files.writeString(root.resolve("A.java"), "class A {}");
+        var query = MAPPER.createObjectNode().put("operation", "diagnostics").put("file_path", "A.java");
+        for (String mode : List.of("pull", "push")) {
+            try (var tool = new LspTool(diagnosticCommand(mode), root)) {
+                assertEquals("A.java:2:4 warning unused variable", tool.execute(query));
+                assertEquals("A.java:2:4 warning unused variable", tool.execute(query));
+            }
+        }
+    }
+
+    @Test void rejectMalformedDiagnosticReport() throws Exception {
+        Files.writeString(root.resolve("A.java"), "class A {}");
+        try (var tool = new LspTool(diagnosticCommand("invalid"), root)) {
+            var error = assertThrows(IOException.class, () -> tool.execute(input("diagnostics")));
+            assertTrue(error.getMessage().contains("Expected a full"));
+        }
+    }
+
+    public static final class DiagnosticServer {
+        public static void main(String[] args) throws Exception {
+            boolean push = "push".equals(args[0]);
+            while (true) {
+                var request = LspConnection.read(System.in);
+                String method = request.path("method").asText();
+                var reply = MAPPER.createObjectNode().put("id", request.path("id").asInt());
+                var result = reply.putObject("result");
+                switch (method) {
+                    case "initialize" -> {
+                        if (!request.at("/params/capabilities/textDocument/diagnostic").isObject()) return;
+                        var capabilities = result.putObject("capabilities").put("textDocumentSync", 1);
+                        if (!push) capabilities.putObject("diagnosticProvider").put("identifier", "test");
+                    }
+                    case "initialized", "textDocument/didClose" -> { continue; }
+                    case "textDocument/didOpen" -> {
+                        if (!push) continue;
+                        String uri = request.at("/params/textDocument/uri").asText();
+                        var notice = MAPPER.createObjectNode().put("method", "textDocument/publishDiagnostics");
+                        var payload = notice.putObject("params").put("uri", "file:///unrelated");
+                        payload.putArray("diagnostics");
+                        send(notice);
+                        payload.put("uri", uri).put("version", 0);
+                        send(notice);
+                        payload.put("version", 1);
+                        payload.putArray("diagnostics").add(diagnostic());
+                        send(notice);
+                        continue;
+                    }
+                    case "textDocument/diagnostic" -> {
+                        if (push || !request.at("/params/identifier").asText().equals("test")) return;
+                        result.put("kind", "invalid".equals(args[0]) ? "unchanged" : "full");
+                        result.putArray("items").add(diagnostic());
+                    }
+                    case "shutdown" -> reply.putNull("result");
+                    case "exit" -> { return; }
+                    default -> throw new AssertionError(method);
+                }
+                send(reply);
+            }
+        }
+
+        private static ObjectNode diagnostic() {
+            var item = MAPPER.createObjectNode().put("severity", 2).put("message", "unused variable");
+            var range = item.putObject("range");
+            range.putObject("start").put("line", 1).put("character", 3);
+            range.putObject("end").put("line", 1).put("character", 4);
+            return item;
+        }
+
+        private static void send(ObjectNode frame) throws IOException {
+            byte[] body = MAPPER.writeValueAsBytes(frame.put("jsonrpc", "2.0"));
+            System.out.print("Content-Length: " + body.length + "\r\n\r\n");
+            System.out.write(body);
+            System.out.flush();
+        }
+    }
 }

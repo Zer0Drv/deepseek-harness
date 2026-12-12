@@ -12,7 +12,7 @@ flowchart TD
   Server --> Agent
   SDK[Java SDK / JSON-RPC / ACP] --> Agent
   Queue[任务队列] --> Agent
-  Agent -->|Messages / SSE| Model[DeepSeek 或演示模型]
+  Agent -->|Messages / Chat Completions / SSE| Model[DeepSeek、OpenAI 兼容接口或演示模型]
   Agent --> Sessions[SQLite 会话]
   Sessions --> Logs[JSONL / Zstd]
   Agent --> Tools[工作区工具 / SPI / MCP / LSP / 技能]
@@ -25,7 +25,7 @@ flowchart TD
 2. `Agent` 为本轮创建工具集合，调用 `Model.complete`。DeepSeek 适配器解析 Messages SSE 响应，已发送可见文本后不会自动重放失败请求。
 3. 每个工具实现 `Tool`，声明名称、描述和输入 Schema。收到工具批次后，运行时先核对调用标识，再按顺序执行并回传对应的 `tool_result`。工具层负责参数校验与访问控制。
 4. 上下文按约 24 万个序列化字符截取完整旧轮次。当前轮单独超出限制会失败。默认模型调用上限为 24 步。任务返回最终文本时才将本轮消息写入 SQLite。中断会放弃未提交历史，已完成的外部操作不会回滚。
-5. `web`、`sdk` 和 `acp` 使用只读工具。调用侧通过中断运行线程提出取消。Java SPI、技能目录与外部进程由用户在命令行明确配置，启动时加载。
+5. `web`、`sdk` 和 `acp` 默认只读。SDK 和 ACP 启动时可显式允许工作区写入，客户端必须逐次批准。调用侧通过中断运行线程提出取消。Java SPI、技能目录与外部进程由用户在命令行明确配置，启动时加载。
 
 ## 并行工作流
 
@@ -47,4 +47,4 @@ node --test dsh-desktop/host.test.mjs
 
 可执行文件为 `dsh-cli/target/dsh-java.jar`。CLI 集成测试覆盖本地 Messages 请求、工具读取、进程重启以及拒绝错误工作区。桌面启动测试需要 Node.js 22.12 以上。对照原始会话、旧版客户端和插件的独立验证分别见 [兼容测试](compatibility.md)、[RPC](rpc.md) 和 [插件](plugins.md)。
 
-更新对照清单前检查基准提交，在仓库的 `java/` 目录执行 `python3 scripts/inventory.py .. > docs/migration.md`。清单按直接包目录统计，维护者应根据实际验证结果更新映射。
+更新对照清单前检查同一检出目录的工作区包，在仓库的 `java/` 目录执行 `python3 scripts/inventory.py .. > docs/migration.md`。清单按直接包目录统计，维护者应根据实际验证结果更新映射。

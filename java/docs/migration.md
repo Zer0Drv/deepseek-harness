@@ -5,24 +5,24 @@
 
 | 上游包目录 | 状态 | 可验证部分 |
 |---|---|---|
-| `acp/acp` | 部分 | ACP stdio 会话与取消，见 rpc.md |
+| `acp/acp` | 部分 | ACP stdio 会话、工具事件、单次审批与取消，见 rpc.md |
 | `api/account-controller` | 待迁移 | — |
 | `api/gateway` | 待迁移 | — |
 | `api/job-controller` | 待迁移 | — |
 | `api/remote-access` | 待迁移 | — |
 | `api/remotes` | 待迁移 | — |
-| `api/session-controller` | 待迁移 | — |
+| `api/session-controller` | 部分 | 原版 React 与 Java 对话的浏览器测试，见 web.md |
 | `api/settings-controller` | 待迁移 | — |
 | `api/terminal-controller` | 待迁移 | — |
-| `api/workspace-controller` | 待迁移 | — |
+| `api/workspace-controller` | 部分 | 原版 React 与 Java 对话的浏览器测试，见 web.md |
 | `api/workspace-files` | 待迁移 | — |
 | `attachment/attachment` | 部分 | 当前轮图片输入，见 attachments.md |
 | `attachment/attachment-local` | 部分 | 当前轮图片输入，见 attachments.md |
 | `boot/app-boot` | 待迁移 | — |
 | `boot/cmdline` | 部分 | Java 启动器及相应入口，见 README |
 | `boot/config-editor` | 待迁移 | — |
-| `boot/hmr` | 待迁移 | — |
-| `boot/plugin-manager` | 待迁移 | — |
+| `boot/hmr` | 部分 | 受信任的本地 JAR 管理与热重载，见 plugins.md |
+| `boot/plugin-manager` | 部分 | 受信任的本地 JAR 管理与热重载，见 plugins.md |
 | `boot/plugin-market` | 待迁移 | — |
 | `browser-use/browser-use` | 待迁移 | — |
 | `bundle/acp-app` | 部分 | Java 启动器及相应入口，见 README |
@@ -44,12 +44,12 @@
 | `client/ui-approval` | 待迁移 | — |
 | `client/ui-attachment` | 待迁移 | — |
 | `client/ui-brand-official` | 待迁移 | — |
-| `client/ui-chat` | 待迁移 | — |
+| `client/ui-chat` | 部分 | 原版 React 与 Java 对话的浏览器测试，见 web.md |
 | `client/ui-commands` | 待迁移 | — |
 | `client/ui-context-menu` | 待迁移 | — |
-| `client/ui-conversation` | 待迁移 | — |
+| `client/ui-conversation` | 部分 | 原版 React 与 Java 对话的浏览器测试，见 web.md |
 | `client/ui-deliverables` | 待迁移 | — |
-| `client/ui-directory-picker-browse` | 待迁移 | — |
+| `client/ui-directory-picker-browse` | 部分 | 原版 React 与 Java 对话的浏览器测试，见 web.md |
 | `client/ui-directory-picker-native` | 待迁移 | — |
 | `client/ui-dockkit` | 待迁移 | — |
 | `client/ui-entry-customization` | 待迁移 | — |
@@ -71,7 +71,7 @@
 | `client/ui-renderer` | 待迁移 | — |
 | `client/ui-schedule` | 待迁移 | — |
 | `client/ui-secret-mask` | 待迁移 | — |
-| `client/ui-session` | 待迁移 | — |
+| `client/ui-session` | 部分 | 原版 React 与 Java 对话的浏览器测试，见 web.md |
 | `client/ui-settings` | 待迁移 | — |
 | `client/ui-settings-account` | 待迁移 | — |
 | `client/ui-settings-agent-loop` | 待迁移 | — |
@@ -98,8 +98,8 @@
 | `client/ui-trajectory` | 待迁移 | — |
 | `client/ui-user-questions` | 待迁移 | — |
 | `client/ui-workflow-run` | 待迁移 | — |
-| `client/ui-workspace` | 待迁移 | — |
-| `client/web` | 待迁移 | — |
+| `client/ui-workspace` | 部分 | 原版 React 与 Java 对话的浏览器测试，见 web.md |
+| `client/web` | 部分 | 原版 React 与 Java 对话的浏览器测试，见 web.md |
 | `compaction/command-compact` | 待迁移 | — |
 | `compaction/compaction` | 部分 | 按字符限制裁掉完整旧轮次，尚无自动摘要 |
 | `compaction/compaction-basic` | 部分 | 按字符限制裁掉完整旧轮次，尚无自动摘要 |
@@ -176,7 +176,7 @@
 | `experimental/ptc-runtime-python` | 待迁移 | — |
 | `experimental/ralph-bundle` | 待迁移 | — |
 | `experimental/session-inspector` | 待迁移 | — |
-| `experimental/session-search` | 待迁移 | — |
+| `experimental/session-search` | 部分 | 归档、全文搜索、事件统计与原始日志导出，见 sessions.md |
 | `experimental/session-title-all-prompts-llm` | 待迁移 | — |
 | `experimental/session-titles-bundle` | 待迁移 | — |
 | `experimental/skill-badge` | 待迁移 | — |
@@ -219,7 +219,7 @@
 | `guard/timeout-policy` | 部分 | 模型、命令、LSP 和 MCP 分别设置超时 |
 | `host/directory-picker` | 待迁移 | — |
 | `host/directory-picker-auto` | 待迁移 | — |
-| `host/directory-picker-browse` | 待迁移 | — |
+| `host/directory-picker-browse` | 部分 | 原版 React 与 Java 对话的浏览器测试，见 web.md |
 | `host/directory-picker-native` | 待迁移 | — |
 | `host/frontend-static` | 部分 | 本地 HTTP 服务与静态资源，见 web.md |
 | `host/open-in-app` | 待迁移 | — |
@@ -229,11 +229,11 @@
 | `identity/anonymous-user-id` | 待迁移 | — |
 | `interaction/commands` | 待迁移 | — |
 | `interaction/permission-presets` | 部分 | CLI 预设与交互式 Bash 单次审批，见 tools.md |
-| `interaction/tool-ask-user` | 待迁移 | — |
+| `interaction/tool-ask-user` | 部分 | SDK 提问和客户端回调，见 rpc.md |
 | `interaction/user-approval` | 部分 | CLI 预设与交互式 Bash 单次审批，见 tools.md |
-| `interaction/user-questions` | 待迁移 | — |
-| `jobs/jobs` | 部分 | 手动启动到期任务，见 jobs.md |
-| `jobs/jobs-local` | 部分 | 手动启动到期任务，见 jobs.md |
+| `interaction/user-questions` | 部分 | SDK 提问和客户端回调，见 rpc.md |
+| `jobs/jobs` | 部分 | 常驻或手动执行到期任务、跨进程取消与日志，见 jobs.md |
+| `jobs/jobs-local` | 部分 | 常驻或手动执行到期任务、跨进程取消与日志，见 jobs.md |
 | `jobs/tool-jobs` | 待迁移 | — |
 | `llm/deepseek-llm-api-extensions` | 待迁移 | — |
 | `llm/llm` | 部分 | Messages 流式 API，见 llm.md |
@@ -244,26 +244,26 @@
 | `llm/llm-retry` | 部分 | Messages 流式 API，见 llm.md |
 | `llm/plugin-package-inventory-deepseek` | 待迁移 | — |
 | `llm/token-meter` | 待迁移 | — |
-| `lsp/lsp` | 部分 | 本地 stdio 查询，见 tools.md |
-| `lsp/lsp-stdio` | 部分 | 本地 stdio 查询，见 tools.md |
-| `lsp/tool-lsp` | 部分 | 本地 stdio 查询，见 tools.md |
-| `mcp/mcp-client` | 部分 | stdio 工具发现与调用，见 plugins.md |
-| `mcp/mcp-resources` | 待迁移 | — |
-| `plan/plan-mode` | 待迁移 | — |
+| `lsp/lsp` | 部分 | 本地 stdio 导航、悬停和诊断，见 tools.md |
+| `lsp/lsp-stdio` | 部分 | 本地 stdio 导航、悬停和诊断，见 tools.md |
+| `lsp/tool-lsp` | 部分 | 本地 stdio 导航、悬停和诊断，见 tools.md |
+| `mcp/mcp-client` | 部分 | stdio 和 HTTP 工具调用、资源和资源模板发现，见 plugins.md |
+| `mcp/mcp-resources` | 部分 | stdio 和 HTTP 工具调用、资源和资源模板发现，见 plugins.md |
+| `plan/plan-mode` | 部分 | 只读计划、待办快照及交互确认，见 planning.md |
 | `preset/agent-preset` | 待迁移 | — |
 | `preset/agent-preset-registry` | 待迁移 | — |
 | `preset/persona` | 待迁移 | — |
 | `ptc-runtime/ptc-runtime` | 待迁移 | — |
 | `ptc-runtime/ptc-runtime-node` | 待迁移 | — |
-| `sandbox/sandbox` | 待迁移 | — |
-| `sandbox/sandbox-local` | 待迁移 | — |
-| `sandbox/sandbox-policy` | 待迁移 | — |
+| `sandbox/sandbox` | 部分 | 显式选择 Linux 写入隔离，见 tools.md |
+| `sandbox/sandbox-local` | 部分 | 显式选择 Linux 写入隔离，见 tools.md |
+| `sandbox/sandbox-policy` | 部分 | 显式选择 Linux 写入隔离，见 tools.md |
 | `sandbox/sandbox-windows-acl` | 待迁移 | — |
-| `schedule/schedule` | 部分 | 手动启动到期任务，见 jobs.md |
+| `schedule/schedule` | 部分 | 常驻或手动执行到期任务、跨进程取消与日志，见 jobs.md |
 | `schedule/tool-schedule` | 待迁移 | — |
-| `sdk/client` | 部分 | SDK 交互子集与双客户端互操作，见 rpc.md |
-| `sdk/protocol` | 部分 | SDK 交互子集与双客户端互操作，见 rpc.md |
-| `sdk/server` | 部分 | SDK 交互子集与双客户端互操作，见 rpc.md |
+| `sdk/client` | 部分 | SDK 交互、逐次审批与双客户端互操作，见 rpc.md |
+| `sdk/protocol` | 部分 | SDK 交互、逐次审批与双客户端互操作，见 rpc.md |
+| `sdk/server` | 部分 | SDK 交互、逐次审批与双客户端互操作，见 rpc.md |
 | `session/message-quotes` | 待迁移 | — |
 | `session/session-checkpoint-policy` | 待迁移 | — |
 | `session/session-format` | 部分 | 内容投影与会话元数据，见 sessions.md |
@@ -277,7 +277,7 @@
 | `session/session-persistence-jsonl` | 部分 | 内容投影与会话元数据，见 sessions.md |
 | `session/session-projection` | 部分 | 内容投影与会话元数据，见 sessions.md |
 | `session/session-projection-cache` | 待迁移 | — |
-| `session/session-stats` | 待迁移 | — |
+| `session/session-stats` | 部分 | 归档、全文搜索、事件统计与原始日志导出，见 sessions.md |
 | `session/session-telemetry` | 待迁移 | — |
 | `session/session-telemetry-otel` | 待迁移 | — |
 | `session/session-title` | 部分 | 内容投影与会话元数据，见 sessions.md |
@@ -286,31 +286,31 @@
 | `session/session-turn-outline` | 待迁移 | — |
 | `session/tool-working-directory` | 待迁移 | — |
 | `session/working-directory` | 部分 | 内容投影与会话元数据，见 sessions.md |
-| `session-query/session-log-export` | 部分 | 导出、列表与按标识恢复，见 sessions.md |
-| `session-query/session-query` | 部分 | 导出、列表与按标识恢复，见 sessions.md |
-| `session-query/session-query-sqlite` | 部分 | 导出、列表与按标识恢复，见 sessions.md |
+| `session-query/session-log-export` | 部分 | 归档、全文搜索、事件统计与原始日志导出，见 sessions.md |
+| `session-query/session-query` | 部分 | 归档、全文搜索、事件统计与原始日志导出，见 sessions.md |
+| `session-query/session-query-sqlite` | 部分 | 归档、全文搜索、事件统计与原始日志导出，见 sessions.md |
 | `settings/settings` | 待迁移 | — |
-| `shell/bash-local` | 部分 | 前台命令进程及其回收，见 tools.md |
-| `shell/bash-sandbox` | 待迁移 | — |
+| `shell/bash-local` | 部分 | 前台命令、同一轮持久 Bash 及其回收，见 tools.md |
+| `shell/bash-sandbox` | 部分 | 显式选择 Linux 写入隔离，见 tools.md |
 | `shell/pwsh-local` | 待迁移 | — |
 | `shell/pwsh-sandbox` | 待迁移 | — |
-| `shell/shell` | 部分 | 前台命令进程及其回收，见 tools.md |
+| `shell/shell` | 部分 | 前台命令、同一轮持久 Bash 及其回收，见 tools.md |
 | `shell/shell-env` | 待迁移 | — |
-| `shell/tool-bash` | 部分 | 前台命令进程及其回收，见 tools.md |
-| `shell/tool-bash-persistent` | 待迁移 | — |
+| `shell/tool-bash` | 部分 | 前台命令、同一轮持久 Bash 及其回收，见 tools.md |
+| `shell/tool-bash-persistent` | 部分 | 前台命令、同一轮持久 Bash 及其回收，见 tools.md |
 | `shell/tool-pwsh` | 待迁移 | — |
 | `shell/tool-pwsh-persistent` | 待迁移 | — |
 | `skill/skill` | 部分 | 启动时加载本地技能，见 plugins.md |
 | `skill/skill-filesystem` | 部分 | 启动时加载本地技能，见 plugins.md |
 | `skill/skill-office` | 待迁移 | — |
 | `skill/tool-skill` | 部分 | 启动时加载本地技能，见 plugins.md |
-| `skill/tool-workspace-dependencies` | 待迁移 | — |
+| `skill/tool-workspace-dependencies` | 部分 | Cordis 插件经 Node 桥实际调用，见 plugins.md |
 | `spill/spill` | 待迁移 | — |
 | `spill/spill-local` | 待迁移 | — |
 | `spill/spill-policy` | 待迁移 | — |
 | `ssh/fs-ssh` | 待迁移 | — |
 | `ssh/sandbox-ssh` | 待迁移 | — |
-| `ssh/ssh` | 待迁移 | — |
+| `ssh/ssh` | 部分 | 受信任主机上预装的 Java 只读进程转接，模拟传输见 remote.md |
 | `ssh/ssh-helper-runtime` | 待迁移 | — |
 | `ssh/subprocess-ssh` | 待迁移 | — |
 | `storage/storage` | 部分 | Java 私有 SQLite 会话表，见 sessions.md |
@@ -326,8 +326,8 @@
 | `subagent/subagent-spawn-in-process` | 部分 | 工作流中的只读子会话，见 architecture.md |
 | `subagent/tool-subagent` | 待迁移 | — |
 | `subagent/tool-subagent-control` | 待迁移 | — |
-| `subprocess/subprocess` | 部分 | 前台命令进程及其回收，见 tools.md |
-| `subprocess/subprocess-local` | 部分 | 前台命令进程及其回收，见 tools.md |
+| `subprocess/subprocess` | 部分 | 前台命令、同一轮持久 Bash 及其回收，见 tools.md |
+| `subprocess/subprocess-local` | 部分 | 前台命令、同一轮持久 Bash 及其回收，见 tools.md |
 | `subprocess/win32-process` | 待迁移 | — |
 | `telemetry/otel` | 待迁移 | — |
 | `terminal/terminal` | 待迁移 | — |
@@ -340,7 +340,7 @@
 | `test-support/remote-mock` | 待迁移 | — |
 | `test-support/session-snapshot` | 部分 | 本地模拟服务、投影比较及部分回放，见 compatibility.md |
 | `test-support/tool-testkit` | 待迁移 | — |
-| `todo/tool-todo` | 待迁移 | — |
+| `todo/tool-todo` | 部分 | 只读计划、待办快照及交互确认，见 planning.md |
 | `typert/generator` | 待迁移 | — |
 | `typert/loader` | 待迁移 | — |
 | `typert/protocol` | 待迁移 | — |

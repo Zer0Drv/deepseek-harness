@@ -1,7 +1,7 @@
 {
   "name": "dsh-java-desktop",
   "productName": "DSH Java",
-  "version": "0.1.0",
+  "version": "0.2.0-SNAPSHOT",
   "description": "Desktop shell for the local DSH Java Web profile",
   "private": true,
   "license": "MIT",

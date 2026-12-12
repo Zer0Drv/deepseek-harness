@@ -9,6 +9,10 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -21,6 +25,8 @@ public abstract class JsonRpcEndpoint {
     protected final Path cwd;
     protected final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
     private final Object writeLock = new Object();
+    private final ConcurrentHashMap<String, CompletableFuture<JsonNode>> callbacks = new ConcurrentHashMap<>();
+    private volatile boolean closing;
     private OutputStream output;
     private boolean initialized;
 
@@ -43,8 +49,12 @@ public abstract class JsonRpcEndpoint {
                     // A malformed line never consumes any part of the next frame.
                     continue;
                 }
-                if (frame == null || !frame.path("method").isTextual()
-                        || !"2.0".equals(frame.path("jsonrpc").asText())) continue;
+                if (frame == null || !"2.0".equals(frame.path("jsonrpc").asText())) continue;
+                if (!frame.has("method")) {
+                    receiveReply(frame);
+                    continue;
+                }
+                if (!frame.path("method").isTextual()) continue;
                 var id = frame.get("id");
                 var method = frame.get("method").textValue();
                 var params = frame.path("params");
@@ -73,6 +83,8 @@ public abstract class JsonRpcEndpoint {
                 }
             }
         } finally {
+            closing = true;
+            callbacks.values().forEach(future -> future.completeExceptionally(new IOException("Client disconnected")));
             workers.shutdown();
             if (!workers.awaitTermination(2, TimeUnit.SECONDS)) {
                 workers.shutdownNow();
@@ -87,6 +99,34 @@ public abstract class JsonRpcEndpoint {
     protected abstract ObjectNode initialize(JsonNode params) throws Exception;
     protected abstract void handle(JsonNode id, String method, JsonNode params) throws Exception;
     protected boolean isNotification(String method) { return false; }
+
+    /** Called from a worker, never the reader. Late, duplicate and unrelated replies are ignored. */
+    protected final JsonNode request(String method, ObjectNode params) throws IOException, InterruptedException {
+        var id = UUID.randomUUID().toString();
+        var answer = new CompletableFuture<JsonNode>();
+        callbacks.put(id, answer);
+        try {
+            if (closing) throw new IOException("Client disconnected");
+            if (Thread.interrupted()) throw new InterruptedException();
+            send(object("id", id, "method", method, "params", params));
+            return answer.get();
+        } catch (ExecutionException e) {
+            throw new IOException("Client did not answer " + method, e.getCause());
+        } finally {
+            callbacks.remove(id);
+        }
+    }
+
+    private void receiveReply(JsonNode frame) {
+        if (!frame.path("id").isTextual()) return;
+        var answer = callbacks.get(frame.get("id").textValue());
+        if (answer == null) return;
+        if (frame.has("error") || !frame.has("result")) {
+            answer.completeExceptionally(new IOException("Invalid or failed client response"));
+        } else {
+            answer.complete(frame.get("result"));
+        }
+    }
 
     protected final void reply(JsonNode id, JsonNode result) {
         if (id != null) send(object("id", id, "result", result));

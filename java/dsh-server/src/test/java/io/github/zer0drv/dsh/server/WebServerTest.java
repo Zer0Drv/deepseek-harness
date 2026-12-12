@@ -35,9 +35,22 @@ class WebServerTest {
 
     private final Harness harness = new Harness() {
         final ArrayNode messages = MAPPER.createArrayNode();
+        boolean archived;
         @Override public String create(Path cwd) { return "session-1"; }
         @Override public ArrayNode history(String id, Path cwd) { return messages; }
-        @Override public ArrayNode list(Path cwd) { return MAPPER.createArrayNode(); }
+        @Override public ArrayNode list(Path cwd) {
+            return archived ? MAPPER.createArrayNode() : MAPPER.createArrayNode().add("session-1");
+        }
+        @Override public ArrayNode archived(Path cwd) {
+            return archived ? MAPPER.createArrayNode().add("session-1") : MAPPER.createArrayNode();
+        }
+        @Override public void archive(String id, Path cwd) { archived = true; }
+        @Override public void restore(String id, Path cwd) { archived = false; }
+        @Override public ObjectNode events(String id, Path cwd, long after, int limit) {
+            var page = MAPPER.createObjectNode().put("next", after + limit);
+            page.putArray("events").addObject().put("seq", after + 1);
+            return page;
+        }
 
         @Override
         public String run(String id, Path cwd, String prompt, Consumer<ObjectNode> events) throws Exception {
@@ -131,11 +144,26 @@ class WebServerTest {
     }
 
     @Test
+    void restoresArchivedConversationsAndChecksExclusiveCursors() throws Exception {
+        String session = "{\"id\":\"session-1\"}";
+        assertEquals(200, send(post("archive", session)).statusCode());
+        assertEquals("session-1", MAPPER.readTree(send(route("/api/archived").build()).body()).path(0).asText());
+        assertEquals(200, send(post("restore", session)).statusCode());
+        assertTrue(MAPPER.readTree(send(route("/api/archived").build()).body()).isEmpty());
+        var page = send(post("events", "{\"id\":\"session-1\",\"after\":8,\"limit\":1}"));
+        assertEquals(9, MAPPER.readTree(page.body()).at("/events/0/seq").asLong());
+        assertEquals(400, send(post("events", "{\"id\":\"session-1\",\"after\":-2}")).statusCode());
+        assertEquals(400, send(post("events", "{\"id\":\"session-1\",\"limit\":1001}")).statusCode());
+        assertEquals(400, send(post("attach", session)).statusCode());
+    }
+
+    @Test
     void rejectsOverlappingTurnsAndInterruptsActiveRun() throws Exception {
         var prompt = post("prompt", "{\"id\":\"session-1\",\"prompt\":\"wait\"}");
         var first = client.sendAsync(prompt, ofString());
         assertTrue(started.await(5, TimeUnit.SECONDS));
         assertEquals(409, send(prompt).statusCode());
+        assertEquals(409, send(post("archive", "{\"id\":\"session-1\"}")).statusCode());
         assertEquals(200, send(post("cancel", "{\"id\":\"session-1\"}")).statusCode());
         assertTrue(interrupted.await(3, TimeUnit.SECONDS));
         assertEquals("cancelled", MAPPER.readTree(first.get(4, TimeUnit.SECONDS).body()).path("type").asText());

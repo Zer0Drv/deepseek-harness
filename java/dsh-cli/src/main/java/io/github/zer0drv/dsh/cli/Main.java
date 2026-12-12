@@ -6,7 +6,11 @@ import io.github.zer0drv.dsh.agent.Agent;
 import io.github.zer0drv.dsh.agent.DemoModel;
 import io.github.zer0drv.dsh.core.Model;
 import io.github.zer0drv.dsh.core.Tool;
-import io.github.zer0drv.dsh.llm.DeepSeek;
+import io.github.zer0drv.dsh.llm.Providers;
+import io.github.zer0drv.dsh.plugin.PluginDirectory;
+import io.github.zer0drv.dsh.plugin.Planning;
+import io.github.zer0drv.dsh.server.OriginalWeb;
+import io.github.zer0drv.dsh.security.ShellSandbox;
 import io.github.zer0drv.dsh.mcp.McpClient;
 import io.github.zer0drv.dsh.plugin.Plugins;
 import io.github.zer0drv.dsh.sdk.SdkServer;
@@ -28,10 +32,10 @@ import java.util.function.Predicate;
 
 import static io.github.zer0drv.dsh.core.Json.MAPPER;
 
-@Command(name = "dsh", version = "DSH Java 0.1.0", mixinStandardHelpOptions = true,
+@Command(name = "dsh", version = "DSH Java 0.2.0-SNAPSHOT", mixinStandardHelpOptions = true,
         description = "Local coding assistant for Java 21. Use --demo to run without network access.",
         subcommands = {Main.Headless.class, Main.Web.class, Main.Sdk.class, Main.Acp.class,
-                Main.Transcript.class, Main.Batch.class, Main.Queue.class})
+                Main.Transcript.class, Main.Batch.class, Main.Queue.class, Main.Plugin.class, Remote.class})
 public final class Main implements Runnable {
     @Spec CommandLine.Model.CommandSpec spec;
     public void run() { spec.commandLine().usage(System.out); }
@@ -57,18 +61,33 @@ public final class Main implements Runnable {
     static class RuntimeOptions extends Storage {
         @Option(names = "--demo", description = "Offline echo model. Send /list to exercise the real list tool.")
         boolean demo;
-        @Option(names = "--model", description = "Messages model (default deepseek-flash)")
-        String model = System.getenv("DEEPSEEK_MODEL");
+        @Option(names = "--provider", description = "deepseek (default) or openai. Overrides DSH_PROVIDER.")
+        String provider;
+        @Option(names = "--model", description = "Model on the selected provider")
+        String model;
         @Option(names = "--effort", defaultValue = "high", description = "Reasoning effort: off, low, high, max")
         String effort;
         @Option(names = "--max-steps", defaultValue = "24", description = "Maximum model requests per turn")
         int maxSteps;
 
-        Agent agent() { return agent("read-only", null, List.of()); }
-        Agent agent(String mode, Predicate<String> approve, List<Tool> extensions) {
-            Model adapter = demo ? new DemoModel() : new DeepSeek(System.getenv("DEEPSEEK_BASE_URL"),
-                    System.getenv("DEEPSEEK_API_KEY"), model, effort);
-            return new Agent(new Sessions(home), adapter, mode, approve, extensions, maxSteps);
+        Agent agent() { return agent("read-only", null, List.of(), "off", false); }
+
+        Agent agent(String mode, Predicate<String> approve, List<Tool> extensions, String sandbox, boolean persist) {
+            return agent(new Sessions(home), mode, approve, extensions, sandbox, persist);
+        }
+
+        Agent agent(Sessions sessions, String mode, Predicate<String> approve, List<Tool> extensions,
+                    String sandbox, boolean persist) {
+            String route = demo ? "demo" : Providers.name(provider);
+            String name = demo ? "demo" : Providers.model(route, model);
+            if (!Set.of("off", "low", "high", "max").contains(effort))
+                throw new IllegalArgumentException("Choose --effort off, low, high or max");
+            Model adapter = demo ? new DemoModel() : Providers.select(route, name, effort);
+            var available = new LinkedHashSet<>(List.of(name));
+            if (route.equals("deepseek")) available.addAll(List.of("deepseek-flash", "deepseek-v4-flash"));
+            var routing = new Agent.Routing(name, effort, List.copyOf(available),
+                    (selected, reasoning) -> demo ? adapter : Providers.select(route, selected, reasoning));
+            return new Agent(sessions, adapter, mode, approve, extensions, maxSteps, sandbox, routing, persist);
         }
     }
 
@@ -80,11 +99,23 @@ public final class Main implements Runnable {
                 description = "read-only, workspace-write or danger-full-access") String permissions;
         @Option(names = "--approval-policy", defaultValue = "ask",
                 description = "Shell approval: ask (interactive console) or never (deny)") String policy;
+        @Option(names = "--shell-sandbox", defaultValue = "off",
+                description = "Write isolation for Bash: off, bwrap or landlock:/absolute/path/to/landlock-run")
+        String sandbox;
+        @Option(names = "--persistent-shell", description = "Retain approved Bash state within one turn")
+        boolean persistent;
+        @Option(names = "--watch-plugins", description = "Reload changes in --plugin-dir during a turn")
+        boolean watchPlugins;
+        @Option(names = "--mcp-url", description = "Trust a Streamable HTTP MCP endpoint (HTTPS or loopback)")
+        java.net.URI mcpUrl;
         @Option(names = "--plugin-dir", description = "Trust and load tool JARs from this directory") Path pluginDir;
         @Option(names = "--mcp-command", description = "Trust and run a local MCP server (JSON argv array)") String mcp;
         @Option(names = "--lsp-command", description = "Trust and run a local LSP server (JSON argv array)") String lsp;
         @Option(names = "--image", description = "Attach a local project image for this turn (2 MiB maximum)") Path image;
         @Option(names = "--skills-dir", description = "Load trusted local SKILL.md instructions") Path skillsDir;
+        @Option(names = "--planning", description = "Enable session todo tools") boolean planning;
+        @Option(names = "--plan-mode", description = "on or off. When on, restrict this session to planning and reads.")
+        String planMode;
         @Option(names = "--delegate", description = "Allow workflow calls to read-only subagents (up to 16)") boolean delegate;
         @Parameters(arity = "0..*", paramLabel = "TASK") String[] words = {};
 
@@ -92,13 +123,20 @@ public final class Main implements Runnable {
             var console = System.console();
             if (console == null) return false;
             String safe = request.replaceAll("[\\p{Cntrl}\\p{Cf}]", "?");
-            return "yes".equals(console.readLine("Allow unsandboxed shell operation %s? Type yes: ", safe));
+            return "yes".equals(console.readLine("Allow Bash operation %s? Type yes: ", safe));
         }
 
         @Override public Integer call() throws Exception {
             if (!Set.of("ask","never").contains(policy)) throw new IllegalArgumentException("Unknown approval policy");
             if (!Set.of("read-only","workspace-write","danger-full-access").contains(permissions))
                 throw new IllegalArgumentException("Unknown permission mode");
+            if (mcp != null && mcpUrl != null) throw new IllegalArgumentException("Choose --mcp-command or --mcp-url");
+            if (watchPlugins && pluginDir == null) throw new IllegalArgumentException("--watch-plugins requires --plugin-dir");
+            if (persistent && !permissions.equals("danger-full-access"))
+                throw new IllegalArgumentException("--persistent-shell requires --permission-mode danger-full-access");
+            if (planMode != null && !Set.of("on","off").contains(planMode))
+                throw new IllegalArgumentException("Choose --plan-mode on or off");
+            new ShellSandbox(sandbox);
             String prompt = String.join(" ", words);
             if (words.length == 0 || prompt.equals("-")) {
                 byte[] bytes = System.in.readNBytes(1_000_001);
@@ -107,19 +145,32 @@ public final class Main implements Runnable {
             }
             if (prompt.isBlank()) throw new IllegalArgumentException("Provide a task or pipe it to stdin");
             cwd = cwd.toRealPath();
+            var sessions = new Sessions(home);
+            if (sessionId != null) sessions.history(sessionId, cwd);
+            boolean interactive = System.console() != null && !json && "ask".equals(policy);
+            String id = sessionId == null ? sessions.create(cwd) : sessionId;
+            var plan = new Planning(home, cwd, id, interactive ? Headless::reviewPlan : null);
+            boolean restricted = planMode != null ? planMode.equals("on") : plan.active();
+            if (restricted && (!permissions.equals("read-only") || pluginDir != null || mcpUrl != null
+                    || mcp != null || lsp != null || skillsDir != null || delegate))
+                throw new IllegalArgumentException("Plan mode requires read-only access without external tools or delegation");
+            if (planMode != null) plan.setActive(restricted);
             try (var plugins = pluginDir == null ? null : new Plugins(pluginDir);
                  var language = lsp == null ? null : new LspTool(List.of(MAPPER.readValue(lsp, String[].class)),cwd);
-                 var peer = mcp == null ? null : new McpClient(List.of(MAPPER.readValue(mcp, String[].class)), cwd)) {
+                 var peer = mcpUrl != null ? new McpClient(mcpUrl)
+                        : mcp == null ? null : new McpClient(List.of(MAPPER.readValue(mcp, String[].class)), cwd)) {
                 List<Tool> extras = new ArrayList<>();
+                if (planning || planMode != null || restricted) extras.addAll(plan.tools());
                 if (language != null) extras.add(language);
                 if (skillsDir != null) extras.add(new Skills(skillsDir));
                 if (delegate) extras.add(new Workflow(agent(),cwd,4));
-                if (plugins != null) extras.addAll(plugins.tools());
+                if (plugins != null) {
+                    if (watchPlugins) plugins.watch(e -> System.err.println("Plugin reload: " + e.getMessage()));
+                    extras.addAll(watchPlugins ? plugins.liveTools() : plugins.tools());
+                }
                 if (peer != null) extras.addAll(peer.tools());
-                Agent agent = agent(permissions, policy.equals("ask") && System.console() != null && !json
-                        ? Headless::confirm : null, extras);
-                String id = sessionId == null ? agent.create(cwd) : sessionId;
-                if (sessionId != null) agent.history(id, cwd);
+                Agent agent = agent(sessions, permissions, interactive ? Headless::confirm : null,
+                        extras, sandbox, persistent);
                 if (json) System.out.println(MAPPER.createObjectNode().put("type", "session")
                         .put("sessionId", id).put("cwd", cwd.toString()));
                 String answer;
@@ -133,6 +184,13 @@ public final class Main implements Runnable {
                 else System.out.println(answer);
                 return 0;
             }
+        }
+
+        private static boolean reviewPlan(String text) {
+            var console = System.console();
+            if (console == null) return false;
+            String safe = text.replaceAll("[\\p{Cntrl}\\p{Cf}&&[^\\n]]", "?");
+            return "yes".equals(console.readLine("%s%nApprove this plan for the next turn? Type yes: ", safe));
         }
 
         private static void emit(ObjectNode event) {
@@ -157,12 +215,22 @@ public final class Main implements Runnable {
 
     @Command(name="web", description="Serve the local Web client on 127.0.0.1.", mixinStandardHelpOptions=true)
     static final class Web extends RuntimeOptions implements Callable<Integer> {
+        @Option(names="--ui", defaultValue="compact", description="compact (embedded) or original (built Node + React)")
+        String ui;
+        @Option(names="--browse-picker", description="Use the upstream folder browser with --ui original")
+        boolean browsePicker;
         @Option(names="--port",defaultValue="3080",description="Local port (0 for automatic selection)") int port;
         @Option(names="--no-open",description="Skip browser launch (default)") boolean noOpen;
         @Option(names="--shutdown-on-stdin-close",description="Stop when the desktop host closes stdin")
         boolean stopOnEof;
         public Integer call() throws Exception {
             if (port < 0 || port > 65535) throw new IllegalArgumentException("Invalid port");
+            if ("original".equals(ui)) {
+                var original = agent(new Sessions(home.resolve("original-agent")), "read-only", null, List.of(), "off", false);
+                return OriginalWeb.run(original, cwd.toRealPath(), home.toAbsolutePath(), port, demo, stopOnEof, browsePicker);
+            }
+            if (!"compact".equals(ui)) throw new IllegalArgumentException("Choose --ui compact or original");
+            if (browsePicker) throw new IllegalArgumentException("--browse-picker requires --ui original");
             try (var web = new WebServer(agent(),cwd.toRealPath(),port,demo)) {
                 web.start();
                 Runtime.getRuntime().addShutdownHook(new Thread(web::close));
@@ -174,8 +242,19 @@ public final class Main implements Runnable {
         }
     }
 
+    static class Interactive extends RuntimeOptions {
+        @Option(names="--permission-mode", defaultValue="read-only",
+                description="read-only or workspace-write (requires one-time approvals from the client)")
+        String permissions;
+        @Override Agent agent() {
+            if (!Set.of("read-only", "workspace-write").contains(permissions))
+                throw new IllegalArgumentException("Choose read-only or workspace-write for RPC");
+            return agent(permissions, null, List.of(), "off", false);
+        }
+    }
+
     @Command(name="sdk", aliases="sdk-minimal", description="Serve SDK JSON-RPC over stdio.", mixinStandardHelpOptions=true)
-    static final class Sdk extends RuntimeOptions implements Callable<Integer> {
+    static final class Sdk extends Interactive implements Callable<Integer> {
         public Integer call() throws Exception {
             new SdkServer(agent(),cwd.toRealPath()).serve(System.in,System.out);
             return 0;
@@ -183,7 +262,7 @@ public final class Main implements Runnable {
     }
 
     @Command(name="acp", description="Serve ACP over stdio.", mixinStandardHelpOptions=true)
-    static final class Acp extends RuntimeOptions implements Callable<Integer> {
+    static final class Acp extends Interactive implements Callable<Integer> {
         public Integer call() throws Exception {
             new AcpServer(agent(),cwd.toRealPath()).serve(System.in,System.out);
             return 0;
@@ -192,10 +271,18 @@ public final class Main implements Runnable {
 
     @Command(name="jobs",description="Queue and run local read-only tasks.",mixinStandardHelpOptions=true)
     static final class Queue extends RuntimeOptions implements Callable<Integer> {
-        @Parameters(index="0",paramLabel="submit|list|cancel|work") String operation;
+        @Parameters(index="0",paramLabel="submit|list|cancel|work|worker|status|await|log") String operation;
         @Parameters(index="1",arity="0..1",paramLabel="PROMPT_OR_ID") String argument;
         @Option(names="--at",description="Earliest start, in ISO-8601 UTC, defaults to now") String when;
+        @Option(names="--timeout-ms",description="Maximum wait for await (default 30000)") Long timeout;
+        @Option(names="--poll-ms",description="Worker polling interval (default 1000)") Long poll;
         public Integer call() throws Exception {
+            if (timeout != null && !operation.equals("await")) throw new IllegalArgumentException("--timeout-ms requires await");
+            if (poll != null && !operation.equals("worker")) throw new IllegalArgumentException("--poll-ms requires worker");
+            if (Set.of("status", "await", "log", "cancel").contains(operation) && argument == null)
+                throw new IllegalArgumentException("Missing job id");
+            if (argument != null && Set.of("list","work","worker").contains(operation))
+                throw new IllegalArgumentException("Unexpected argument for " + operation);
             if (when != null && !operation.equals("submit")) throw new IllegalArgumentException("--at requires submit");
             var jobs = new io.github.zer0drv.dsh.workflow.Jobs(agent(),home,cwd.toRealPath());
             switch (operation) {
@@ -203,11 +290,15 @@ public final class Main implements Runnable {
                         when == null ? java.time.Instant.now() : java.time.Instant.parse(when)));
                 case "list" -> System.out.println(jobs.list());
                 case "work" -> System.out.println(jobs.workDue());
+                case "worker" -> jobs.workContinuously(poll == null ? 1000 : poll);
+                case "status" -> System.out.println(jobs.status(argument));
+                case "await" -> System.out.println(jobs.await(argument, timeout == null ? 30_000 : timeout));
+                case "log" -> System.out.println(jobs.log(argument));
                 case "cancel" -> {
                     if (!jobs.cancel(Objects.requireNonNull(argument,"Missing id")))
-                        throw new IllegalArgumentException("No pending job with that id");
+                        throw new IllegalArgumentException("No cancellable job with that id");
                 }
-                default -> throw new IllegalArgumentException("Expected submit, list, cancel or work");
+                default -> throw new IllegalArgumentException("Unknown jobs operation: " + operation);
             }
             return 0;
         }
@@ -227,19 +318,63 @@ public final class Main implements Runnable {
         }
     }
 
-    @Command(name="session",description="List, import or export a transcript.",mixinStandardHelpOptions=true)
-    static final class Transcript extends Storage implements Callable<Integer> {
-        @Parameters(index="0",paramLabel="list|import|export") String operation;
-        @Parameters(index="1",arity="0..1",paramLabel="FILE") Path file;
-        @Option(names="--session-id",description="Required for export") String sessionId;
+    @Command(name="plugin", description="Manage trusted local Java plugins.", mixinStandardHelpOptions=true)
+    static final class Plugin implements Callable<Integer> {
+        @Option(names="--plugin-dir", required=true, description="Private trusted plugin directory") Path pluginDir;
+        @Parameters(index="0",paramLabel="list|install|enable|disable|remove") String operation;
+        @Parameters(index="1",arity="0..1",paramLabel="JAR_OR_NAME") String target;
+
         public Integer call() throws Exception {
+            if (operation.equals("list") != (target == null))
+                throw new IllegalArgumentException("Expected list, install JAR, enable NAME, disable NAME or remove NAME");
+            var plugins = new PluginDirectory(pluginDir);
+            switch (operation) {
+                case "list" -> System.out.println(MAPPER.writeValueAsString(plugins.list()));
+                case "install" -> System.out.println(plugins.install(Path.of(target)));
+                case "enable" -> System.out.println(plugins.enable(target));
+                case "disable" -> System.out.println(plugins.disable(target));
+                case "remove" -> System.out.println(plugins.remove(target));
+                default -> throw new IllegalArgumentException("Expected list, install, enable, disable or remove");
+            }
+            return 0;
+        }
+    }
+
+    @Command(name="session",description="Manage and replay session transcripts.",mixinStandardHelpOptions=true)
+    static final class Transcript extends Storage implements Callable<Integer> {
+        @Parameters(index="0",paramLabel="list|archived|archive|restore|import|export|export-original|events|replay|search|stats")
+        String operation;
+        @Parameters(index="1",arity="0..1",paramLabel="FILE") Path file;
+        @Option(names="--session-id",description="Session in this workspace") String sessionId;
+        @Option(names="--after",description="Exclusive event sequence for events (default -1)") Long after;
+        @Option(names="--limit",description="1..1000 results (events 100, search 20 by default)") Integer limit;
+        @Option(names="--query",description="Text to find in user/assistant messages") String query;
+        public Integer call() throws Exception {
+            if (!operation.equals("events") && after != null)
+                throw new IllegalArgumentException("--after requires events");
+            if (!Set.of("events","search").contains(operation) && limit != null)
+                throw new IllegalArgumentException("--limit requires events or search");
+            if (operation.equals("search") != (query != null))
+                throw new IllegalArgumentException("Use --query with search only");
+            if (Set.of("import", "export", "export-original").contains(operation) != (file != null))
+                throw new IllegalArgumentException("FILE is required only for import, export or export-original");
+            if (!Set.of("list", "archived", "import", "search").contains(operation) && sessionId == null)
+                throw new IllegalArgumentException("Missing --session-id");
             var storage = new Sessions(home);
             switch (operation) {
                 case "list" -> System.out.println(storage.list(cwd));
-                case "import" -> System.out.println(storage.importLog(Objects.requireNonNull(file,"Missing FILE"),cwd));
-                case "export" -> storage.exportLog(Objects.requireNonNull(sessionId,"Missing --session-id"),cwd,
-                        Objects.requireNonNull(file,"Missing FILE"));
-                default -> throw new IllegalArgumentException("Expected list, import or export");
+                case "stats" -> System.out.println(storage.stats(sessionId, cwd));
+                case "search" -> System.out.println(storage.search(cwd, query, limit == null ? 20 : limit));
+                case "archived" -> System.out.println(storage.archived(cwd));
+                case "archive" -> storage.archive(sessionId, cwd);
+                case "restore" -> storage.restore(sessionId, cwd);
+                case "events" -> System.out.println(storage.events(sessionId, cwd,
+                        after == null ? -1L : after, limit == null ? 100 : limit));
+                case "replay" -> System.out.println(storage.replay(sessionId, cwd));
+                case "import" -> System.out.println(storage.importLog(file,cwd));
+                case "export" -> storage.exportLog(sessionId, cwd, file);
+                case "export-original" -> storage.exportOriginal(sessionId, cwd, file);
+                default -> throw new IllegalArgumentException("Unknown session operation: " + operation);
             }
             return 0;
         }

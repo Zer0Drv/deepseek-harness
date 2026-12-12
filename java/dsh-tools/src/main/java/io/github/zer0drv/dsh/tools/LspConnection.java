@@ -58,6 +58,8 @@ final class LspConnection {
         var supported = init.putObject("capabilities");
         supported.putObject("general").putArray("positionEncodings").add("utf-16");
         var document = supported.putObject("textDocument");
+        document.putObject("diagnostic").put("relatedDocumentSupport", false);
+        document.putObject("publishDiagnostics").put("versionSupport", true);
         document.putObject("definition").put("linkSupport", true);
         document.putObject("implementation").put("linkSupport", true);
         document.putObject("documentSymbol").put("hierarchicalDocumentSymbolSupport", true);
@@ -69,6 +71,47 @@ final class LspConnection {
         notifyServer("initialized", MAPPER.createObjectNode());
         capabilities = result;
         return result;
+    }
+
+    boolean pushOnly() {
+        return capabilities != null && !canPullDiagnostics();
+    }
+
+    private boolean canPullDiagnostics() {
+        var provider = capabilities.path("diagnosticProvider");
+        return provider.isObject() || provider.asBoolean();
+    }
+
+    JsonNode diagnostics(ObjectNode params) throws IOException {
+        if (canPullDiagnostics()) {
+            var identifier = capabilities.at("/diagnosticProvider/identifier");
+            if (identifier.isTextual()) params.set("identifier", identifier);
+            var report = request("textDocument/diagnostic", params);
+            if (!"full".equals(report.path("kind").asText()) || !report.path("items").isArray()) {
+                throw new IOException("Expected a full LSP diagnostic report");
+            }
+            return report.get("items");
+        }
+
+        // Push-only queries always use a newly opened connection so that an
+        // unversioned report from a previous didOpen cannot be reused.
+        String uri = params.at("/textDocument/uri").textValue();
+        while (true) {
+            var frame = read(input);
+            if (frame.has("id")) {
+                if (!frame.has("method")) throw new IOException("Unexpected LSP response");
+                respond(frame);
+                continue;
+            }
+            if (!"textDocument/publishDiagnostics".equals(frame.path("method").asText())) continue;
+            var payload = frame.path("params");
+            if (!uri.equals(payload.path("uri").textValue())) continue;
+            var version = payload.path("version");
+            if (!version.isMissingNode() && (!version.isIntegralNumber() || !version.canConvertToInt()
+                    || version.intValue() != 1)) continue;
+            if (!payload.path("diagnostics").isArray()) throw new IOException("Invalid published diagnostics");
+            return payload.get("diagnostics");
+        }
     }
 
     void notifyServer(String method, JsonNode params) throws IOException {

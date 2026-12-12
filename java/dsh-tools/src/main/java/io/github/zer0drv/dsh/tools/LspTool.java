@@ -27,7 +27,8 @@ import static java.util.concurrent.TimeUnit.NANOSECONDS;
 public final class LspTool implements Tool, AutoCloseable {
     private static final Map<String, String> METHODS = Map.of(
             "goToDefinition", "definition", "findReferences", "references",
-            "goToImplementation", "implementation", "hover", "hover", "documentSymbol", "documentSymbol");
+            "goToImplementation", "implementation", "hover", "hover", "documentSymbol", "documentSymbol",
+            "diagnostics", "diagnostic");
     private static final Set<String> FIELDS = Set.of("operation", "file_path", "line", "character");
     private final List<String> command;
     private final Workspace workspace;
@@ -50,8 +51,8 @@ public final class LspTool implements Tool, AutoCloseable {
     @Override public String name() { return "lsp"; }
 
     @Override public String description() {
-        return "Navigate source using a trusted local language server. Supply one-based UTF-16 line and character "
-                + "except for documentSymbol. findReferences includes the declaration.";
+        return "Navigate source or read diagnostics using a trusted local language server. Supply one-based UTF-16 line and character "
+                + "except for documentSymbol and diagnostics. findReferences includes the declaration.";
     }
 
     @Override public ObjectNode schema() {
@@ -78,7 +79,7 @@ public final class LspTool implements Tool, AutoCloseable {
         Path file = workspace.resolve(input.get("file_path").textValue(), false);
         var params = MAPPER.createObjectNode();
         params.putObject("textDocument").put("uri", file.toUri().toASCIIString());
-        if (!method.equals("documentSymbol")) {
+        if (!method.equals("documentSymbol") && !method.equals("diagnostic")) {
             params.putObject("position").put("line", position(input, "line")).put("character", position(input, "character"));
         }
         if (method.equals("references")) params.putObject("context").put("includeDeclaration", true);
@@ -87,6 +88,10 @@ public final class LspTool implements Tool, AutoCloseable {
         try {
             if (closed) throw new IllegalStateException("LSP tool closed");
             var text = TextFiles.load(workspace.resolve(file.toString(), false));
+            if (method.equals("diagnostic") && connection != null && connection.pushOnly()) {
+                connection.abort();
+                connection = null;
+            }
             if (connection == null || !connection.alive()) {
                 connection = new LspConnection(command, workspace.root());
             }
@@ -126,13 +131,16 @@ public final class LspTool implements Tool, AutoCloseable {
             throw new IOException("LSP server must support document open and close");
         }
         var provider = capabilities.path(method + "Provider");
-        if (!provider.isObject() && !provider.asBoolean()) throw new IOException("LSP provider unavailable: " + method);
+        if (!method.equals("diagnostic") && !provider.isObject() && !provider.asBoolean()) {
+            throw new IOException("LSP provider unavailable: " + method);
+        }
         var open = MAPPER.createObjectNode();
         open.putObject("textDocument").put("uri", file.toUri().toASCIIString()).put("languageId", language(file))
                 .put("version", 1).put("text", text);
         server.notifyServer("textDocument/didOpen", open);
         try {
-            var result = server.request("textDocument/" + method, params);
+            var result = method.equals("diagnostic") ? server.diagnostics(params)
+                    : server.request("textDocument/" + method, params);
             return render(method, file, result);
         } finally {
             server.notifyServer("textDocument/didClose",
@@ -159,9 +167,36 @@ public final class LspTool implements Tool, AutoCloseable {
         };
     }
 
-    private String render(String method, Path file, JsonNode result) {
+    private String render(String method, Path file, JsonNode result) throws IOException {
         var text = new StringBuilder();
-        if (method.equals("hover")) {
+        if (method.equals("diagnostic")) {
+            if (result.isEmpty()) return "No diagnostics.";
+            String relative = workspace.root().relativize(file).toString().replace('\\', '/');
+            int count = 0;
+            for (var item : result) {
+                if (++count > 100 || text.length() >= 16_000) {
+                    text.append("[truncated]");
+                    break;
+                }
+                var line = item.at("/range/start/line");
+                var column = item.at("/range/start/character");
+                if (!line.isIntegralNumber() || !line.canConvertToInt() || line.intValue() < 0
+                        || !column.isIntegralNumber() || !column.canConvertToInt() || column.intValue() < 0
+                        || !item.path("message").isTextual()) {
+                    throw new IOException("Malformed LSP diagnostic");
+                }
+                String severity = switch (item.path("severity").asInt()) {
+                    case 1 -> "error";
+                    case 2 -> "warning";
+                    case 3 -> "info";
+                    case 4 -> "hint";
+                    default -> "diagnostic";
+                };
+                text.append(relative).append(':').append(line.longValue() + 1).append(':')
+                        .append(column.longValue() + 1).append(' ').append(severity)
+                        .append(' ').append(item.get("message").textValue()).append('\n');
+            }
+        } else if (method.equals("hover")) {
             var contents = result.path("contents");
             if (!contents.isArray()) contents = MAPPER.createArrayNode().add(contents);
             for (var part : contents) {

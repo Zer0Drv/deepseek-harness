@@ -23,9 +23,17 @@ final class Transcript {
     private final Set<String> pending = new LinkedHashSet<>();
     private ArrayNode current;
 
-    static List<ArrayNode> read(Path file) throws IOException {
+    record Imported(byte[] original, List<ObjectNode> v4, List<ArrayNode> turns) {}
+
+    static Imported read(Path file) throws IOException {
         var transcript = new Transcript();
-        try (var raw = new BufferedInputStream(Files.newInputStream(file));
+        byte[] original;
+        try (var source = Files.newInputStream(file)) {
+            original = source.readNBytes(MAX_BYTES + 1);
+        }
+        if (original.length > MAX_BYTES) throw new IOException("Transcript exceeds 64 MiB");
+        List<ObjectNode> events = new ArrayList<>();
+        try (var raw = new BufferedInputStream(new ByteArrayInputStream(original));
              var decoded = decode(raw)) {
             byte[] bytes = decoded.readNBytes(MAX_BYTES + 1);
             if (bytes.length > MAX_BYTES) throw new IOException("Transcript exceeds 64 MiB after decoding");
@@ -37,12 +45,28 @@ final class Transcript {
                         || !version.canConvertToInt() || version.intValue() < 0 || version.intValue() > 4
                         || !header.path("id").isTextual()) throw new IOException("Unsupported session header");
                 for (String line; (line = lines.readLine()) != null;) {
-                    if (!line.isBlank()) transcript.event(parse(line));
+                    if (line.isBlank()) continue;
+                    var row = (ObjectNode) parse(line);
+                    transcript.event(row);
+                    if (version.intValue() == 4) {
+                        // Sanitized upstream fixtures omit seq and time. Real logs must be contiguous.
+                        if (row.has("seq") && (!row.get("seq").isIntegralNumber() ||
+                                !row.get("seq").canConvertToInt() || row.get("seq").intValue() != events.size())) {
+                            throw new IOException("Unexpected session sequence at event " + events.size());
+                        }
+                        if (!row.has("seq")) row.put("seq", events.size());
+                        if (!row.has("time")) row.put("time", header.path("createdAt").asLong());
+                        events.add(row);
+                    }
                 }
             }
         }
-        if (transcript.current != null) throw new IOException("Incomplete turn in transcript");
-        return transcript.turns;
+        return new Imported(original, events, transcript.finish());
+    }
+
+    List<ArrayNode> finish() throws IOException {
+        if (current != null) throw new IOException("Incomplete turn in transcript");
+        return turns;
     }
 
     private static InputStream decode(BufferedInputStream raw) throws IOException {
@@ -60,7 +84,7 @@ final class Transcript {
         return row;
     }
 
-    private void event(JsonNode row) throws IOException {
+    void event(JsonNode row) throws IOException {
         JsonNode data = row.path("data");
         // Import the human transcript independently of compaction and other synthetic injections.
         if ("user/message".equals(row.path("type").asText()) && !"user".equals(data.path("source").path("kind").asText())) return;

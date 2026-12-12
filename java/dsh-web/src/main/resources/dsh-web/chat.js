@@ -8,6 +8,10 @@ const query = $('#query');
 const stopButton = $('#cancel');
 let current = null;
 let sessions = [];
+let archived = [];
+let showArchived = false;
+let selectedModel;
+let opened = false;
 let busy = false;
 let connected = false;
 
@@ -37,15 +41,22 @@ async function request(route, data) {
 function setBusy(value) {
   busy = value;
   $('#new').disabled = value;
+  $('#archive').disabled = value;
+  $('#archived').disabled = value;
+  $('#model').disabled = value;
   $('#sessions').inert = value;
   $('#send').hidden = !stopButton.hidden;
   $('#send').disabled = value || !connected || !promptBox.value.trim();
 }
 
 function renderSessions() {
+  $('#archive').hidden = !current;
+  $('#list-title').textContent = showArchived ? '已归档' : '最近对话';
+  $('#archived').textContent = showArchived ? '最近对话' : '已归档';
+  $('#archived').setAttribute('aria-pressed', String(showArchived));
   $('#sessions').replaceChildren();
   const filter = query.value.trim().toLowerCase();
-  for (const session of sessions) {
+  for (const session of showArchived ? archived : sessions) {
     const title = session.title === session.id ? '新对话' : session.title;
     if (!title.toLowerCase().includes(filter)) continue;
     const date = new Date(session.updatedAt);
@@ -55,12 +66,36 @@ function renderSessions() {
     const link = el('button');
     link.title = title;
     link.setAttribute('aria-current', String(session.id === current));
-    link.append(el('span', title), el('small', stamp));
-    link.onclick = () => openSession(session.id, title);
+    link.append(el('span', title), showArchived ? el('small', '恢复', 'restore') : el('small', stamp));
+    link.onclick = () => showArchived ? changeArchive(session.id, false) : openSession(session.id, title);
     $('#sessions').append(link);
   }
   if (!$('#sessions').childElementCount) {
-    $('#sessions').append(el('p', filter ? '没有匹配的对话' : '发送消息后，对话将显示在这里。'));
+    const empty = showArchived ? '没有已归档的对话。' : '发送消息后，对话将显示在这里。';
+    $('#sessions').append(el('p', filter ? '没有匹配的对话' : empty));
+  }
+}
+
+async function changeArchive(id, archive) {
+  if (busy) return;
+  setBusy(true);
+  notice();
+  try {
+    await request(archive ? 'archive' : 'restore', { id });
+    if (archive && current === id) {
+      current = null;
+      sessionStorage.removeItem('session');
+      $('#title').textContent = '新对话';
+      $('#welcome').hidden = false;
+      feed.replaceChildren();
+    }
+    showArchived = false;
+    query.value = '';
+    await refresh();
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -68,11 +103,19 @@ async function refresh() {
   try {
     const data = await (await request('sessions')).json();
     sessions = data.sessions;
+    archived = await (await request('archived')).json();
     $('#directory').title = data.cwd;
     $('#directory').textContent = data.cwd.split(/[/\\]/).filter(Boolean).pop() || data.cwd;
     $('#status').textContent = '本地已连接';
     $('#status').className = 'ready';
-    $('#mode').textContent = data.demo ? '离线演示' : 'DeepSeek';
+    $('#mode').textContent = data.demo ? '离线演示' : data.model;
+    $('#mode').hidden = !data.demo && data.models.length > 1;
+    $('#model').hidden = !$('#mode').hidden;
+    if (!$('#model').hidden) {
+      $('#model').replaceChildren(...data.models.map(model => new Option(model, model)));
+      if (!data.models.includes(selectedModel)) selectedModel = data.model;
+      $('#model').value = selectedModel;
+    }
     if (data.demo) {
       $('#intro').textContent = '当前为离线演示。发送 /list 可查看工作区，其余消息将原样返回。';
       const demo = [
@@ -89,6 +132,11 @@ async function refresh() {
     }
     connected = true;
     renderSessions();
+    if (!opened) {
+      opened = true;
+      const previous = sessions.find(item => item.id === sessionStorage.getItem('session'));
+      if (previous) await openSession(previous.id, previous.title);
+    }
   } catch (error) {
     connected = false;
     $('#status').className = '';
@@ -195,6 +243,9 @@ async function openSession(id = null, title = '新对话') {
   try {
     const history = id ? await (await request('history', { id })).json() : [];
     current = id;
+    if (id) sessionStorage.setItem('session', id);
+    else sessionStorage.removeItem('session');
+    showArchived = false;
     $('#title').textContent = title;
     $('#welcome').hidden = history.length > 0;
     feed.replaceChildren();
@@ -236,13 +287,13 @@ async function generate(id, prompt) {
   let reply;
   let complete = false;
   try {
-    const response = await request('prompt', { id, prompt });
+    const response = await request('prompt', { id, prompt, model: selectedModel });
     stopButton.hidden = false;
     stopButton.disabled = false;
     setBusy(true);
     for await (const event of events(response)) {
       const follow = scrollbox.scrollHeight - scrollbox.scrollTop - scrollbox.clientHeight < 100;
-      if (event.type === 'step_start') {
+      if (event.type === 'status' && event.phase === 'step_start') {
         progress.textContent = '正在思考…';
         feed.append(progress);
       } else if (event.type === 'text' || event.type === 'tool_call') progress.remove();
@@ -285,6 +336,8 @@ $('#composer').onsubmit = async event => {
   notice();
   try {
     if (!current) current = (await (await request('create', {})).json()).id;
+    showArchived = false;
+    sessionStorage.setItem('session', current);
     if (!feed.childElementCount) $('#title').textContent = prompt.slice(0, 64);
     $('#welcome').hidden = true;
     feed.append(el('article', prompt, 'user'));
@@ -333,6 +386,13 @@ $('#collapse').onclick = () => {
 $('.shade').onclick = collapseMobile;
 $('#expand').onclick = expand;
 $('#new').onclick = () => openSession();
+$('#archive').onclick = () => changeArchive(current, true);
+$('#archived').onclick = () => {
+  showArchived = !showArchived;
+  query.value = '';
+  renderSessions();
+};
+$('#model').onchange = event => { selectedModel = event.target.value; };
 query.oninput = renderSessions;
 promptBox.oninput = resize;
 promptBox.onkeydown = event => {

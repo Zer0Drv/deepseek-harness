@@ -5,15 +5,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.zer0drv.dsh.core.Harness;
 import io.github.zer0drv.dsh.sdk.JsonRpcEndpoint;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import static io.github.zer0drv.dsh.core.Json.MAPPER;
+
 /** Agent Client Protocol v1. The input reader stays live while a prompt is running. */
 public final class AcpServer extends JsonRpcEndpoint {
-    private final Set<String> active = new HashSet<>();
+    private static final List<String> EFFORTS = List.of("off", "low", "high", "max");
+    private record Selection(String model, String effort) {}
+    private final Map<String, Selection> active = new HashMap<>();
     private final Map<String, Prompt> prompts = new ConcurrentHashMap<>();
 
     public AcpServer(Harness harness, Path cwd) {
@@ -23,7 +28,7 @@ public final class AcpServer extends JsonRpcEndpoint {
     @Override
     protected ObjectNode initialize(JsonNode params) {
         return object("protocolVersion", 1,
-                "agentInfo", object("name", "dsh-java", "version", "0.1.0"),
+                "agentInfo", object("name", "dsh-java", "version", "0.2.0-SNAPSHOT"),
                 "agentCapabilities", object(
                         "promptCapabilities", object("image", false, "audio", false, "embeddedContext", false),
                         "sessionCapabilities", object("close", object(), "list", object(), "resume", object())),
@@ -43,20 +48,41 @@ public final class AcpServer extends JsonRpcEndpoint {
                 requireWorkspace(params);
                 if (params.has("mcpServers") && (!params.path("mcpServers").isArray()
                         || !params.get("mcpServers").isEmpty())) {
-                    throw new IllegalArgumentException("Use launch-time MCP configuration");
+                    throw new IllegalArgumentException("Session-specific MCP servers are unsupported");
                 }
-                var response = object("configOptions", List.of());
+                var selection = new Selection(harness.model(), harness.effort());
+                var response = object("configOptions", configOptions(selection));
                 String sessionId;
                 if (method.equals("session/new")) {
                     sessionId = harness.create(cwd);
                     response.put("sessionId", sessionId);
                 } else {
                     sessionId = required(params, "sessionId");
-                    if (active.contains(sessionId)) throw new IllegalArgumentException("Session already open");
+                    if (active.containsKey(sessionId)) throw new IllegalArgumentException("Session already open");
                     harness.history(sessionId, cwd);
                 }
-                active.add(sessionId);
+                active.put(sessionId, selection);
                 reply(id, response);
+            }
+            case "session/set_config_option" -> {
+                String sessionId = requireActive(params);
+                if (harness.models().size() <= 1) throw new IllegalArgumentException("Fixed model");
+                String value = required(params, "value");
+                var previous = active.get(sessionId);
+                Selection selected = switch (required(params, "configId")) {
+                    case "model" -> {
+                        var model = harness.models().stream().filter(m -> modelValue(m).equals(value)).findFirst();
+                        yield new Selection(model.orElseThrow(() -> new IllegalArgumentException("Unknown model")),
+                                previous.effort());
+                    }
+                    case "reasoning_effort" -> {
+                        if (!EFFORTS.contains(value)) throw new IllegalArgumentException("Unknown reasoning effort");
+                        yield new Selection(previous.model(), value);
+                    }
+                    default -> throw new IllegalArgumentException("Unknown config option");
+                };
+                active.put(sessionId, selected);
+                reply(id, object("configOptions", configOptions(selected)));
             }
             case "session/list" -> {
                 requireWorkspace(params);
@@ -69,7 +95,7 @@ public final class AcpServer extends JsonRpcEndpoint {
                         if (sessionId.equals(cursor)) cursor = null;
                         continue;
                     }
-                    if (active.contains(sessionId)) continue;
+                    if (active.containsKey(sessionId)) continue;
                     if (sessions.size() == 100) {
                         page.put("nextCursor", sessions.get(99).path("sessionId").asText());
                         break;
@@ -95,7 +121,7 @@ public final class AcpServer extends JsonRpcEndpoint {
             }
             case "session/prompt" -> {
                 String sessionId = requireActive(params);
-                var prompt = new Prompt(id, sessionId, textInput(params.path("prompt")));
+                var prompt = new Prompt(id, sessionId, textInput(params.path("prompt")), active.get(sessionId));
                 synchronized (prompts) {
                     if (prompts.putIfAbsent(sessionId, prompt) != null) {
                         throw new IllegalArgumentException("Session already has a prompt");
@@ -120,23 +146,39 @@ public final class AcpServer extends JsonRpcEndpoint {
 
     private String requireActive(JsonNode params) {
         String sessionId = required(params, "sessionId");
-        if (!active.contains(sessionId)) throw new IllegalArgumentException("Unknown session");
+        if (!active.containsKey(sessionId)) throw new IllegalArgumentException("Unknown session");
         return sessionId;
+    }
+
+    private static String modelValue(String model) {
+        return MAPPER.createArrayNode().add("deepseek-official").add(model).toString();
+    }
+
+    private List<ObjectNode> configOptions(Selection selection) {
+        if (harness.models().size() <= 1) return List.of();
+        var models = harness.models().stream().map(m -> object("name", m, "value", modelValue(m))).toList();
+        var efforts = EFFORTS.stream().map(e -> object("name", e, "value", e)).toList();
+        return List.of(object("id", "model", "name", "Model", "category", "model", "type", "select",
+                        "currentValue", modelValue(selection.model()), "options", models),
+                object("id", "reasoning_effort", "name", "Reasoning effort", "category", "thought_level",
+                        "type", "select", "currentValue", selection.effort(), "options", efforts));
     }
 
     private final class Prompt implements Runnable {
         private final JsonNode id;
         private final String sessionId;
         private final String text;
+        private final Selection selection;
         private final CountDownLatch drained = new CountDownLatch(1);
         private Thread thread;
         private volatile boolean cancelled;
         private boolean streamed;
 
-        Prompt(JsonNode id, String sessionId, String text) {
+        Prompt(JsonNode id, String sessionId, String text, Selection selection) {
             this.id = id;
             this.sessionId = sessionId;
             this.text = text;
+            this.selection = selection;
         }
 
         synchronized void cancel() {
@@ -152,7 +194,9 @@ public final class AcpServer extends JsonRpcEndpoint {
             }
             try {
                 if (!cancelled) {
-                    String answer = harness.run(sessionId, cwd, text, this::stream);
+                    var options = new Harness.TurnOptions(selection.model(), selection.effort(),
+                            null, this::approve, null);
+                    String answer = harness.run(sessionId, cwd, text, this::stream, options);
                     if (!streamed && !answer.isEmpty()) stream(object("type", "text", "text", answer));
                 }
             } catch (InterruptedException e) {
@@ -173,6 +217,23 @@ public final class AcpServer extends JsonRpcEndpoint {
                 } finally {
                     drained.countDown();
                 }
+            }
+        }
+
+        private boolean approve(String toolName, String callId, String reason) throws InterruptedException {
+            if (cancelled || callId == null || callId.isBlank()) return false;
+            var tool = object("toolCallId", callId, "title", toolName);
+            if (reason != null) tool.put("title", toolName + ": " + reason);
+            var options = List.of(
+                    object("optionId", "allow-once", "kind", "allow_once", "name", "Allow once"),
+                    object("optionId", "reject-once", "kind", "reject_once", "name", "Reject"));
+            try {
+                var result = request("session/request_permission",
+                        object("sessionId", sessionId, "toolCall", tool, "options", options));
+                return !cancelled && "selected".equals(result.at("/outcome/outcome").textValue())
+                        && "allow-once".equals(result.at("/outcome/optionId").textValue());
+            } catch (IOException e) {
+                return false;
             }
         }
 

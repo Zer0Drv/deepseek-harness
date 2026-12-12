@@ -65,7 +65,7 @@ public final class WebServer implements AutoCloseable {
         return HOST + ":" + server.getAddress().getPort();
     }
 
-    private String cookie() {
+    String cookie() {
         return "dsh_java_" + server.getAddress().getPort() + "=" + browserSecret;
     }
 
@@ -122,9 +122,12 @@ public final class WebServer implements AutoCloseable {
                 case "/mark.svg" -> asset(ex, "mark.svg", "image/svg+xml");
                 case "/api/sessions" -> {
                     var result = MAPPER.createObjectNode().put("cwd", cwd.toString()).put("demo", demo);
+                    result.put("model", harness.model());
+                    result.set("models", MAPPER.valueToTree(harness.models()));
                     result.set("sessions", harness.list(cwd));
                     json(ex, 200, result);
                 }
+                case "/api/archived" -> json(ex, 200, harness.archived(cwd));
                 default -> error(ex, 404, "未找到此资源。");
             }
             return;
@@ -160,14 +163,58 @@ public final class WebServer implements AutoCloseable {
         }
         switch (path) {
             case "/api/create" -> json(ex, 201, MAPPER.createObjectNode().put("id", harness.create(cwd)));
+            case "/api/attach" -> {
+                if (!id.matches("react-[a-f0-9]{64}")) {
+                    error(ex, 400, "无效的关联对话编号。");
+                    return;
+                }
+                boolean exists = false;
+                for (var entry : harness.list(cwd)) {
+                    if (id.equals(entry.path("id").asText())) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists && !id.equals(harness.create(id, cwd))) {
+                    error(ex, 409, "无法绑定此会话。");
+                    return;
+                }
+                json(ex, 200, MAPPER.createObjectNode().put("id", id));
+            }
             case "/api/history" -> json(ex, 200, harness.history(id, cwd));
+            case "/api/events" -> {
+                JsonNode after = body.path("after");
+                JsonNode limit = body.path("limit");
+                if ((body.has("after") && (!after.isIntegralNumber() || !after.canConvertToLong() || after.longValue() < -1))
+                        || (body.has("limit") && (!limit.isIntegralNumber() || !limit.canConvertToInt()
+                        || limit.intValue() < 1 || limit.intValue() > 1000))) {
+                    error(ex, 400, "事件游标或每页数量无效。");
+                    return;
+                }
+                json(ex, 200, harness.events(id, cwd, after.asLong(-1), limit.asInt(100)));
+            }
+            case "/api/archive", "/api/restore" -> {
+                if (running.containsKey(id)) {
+                    error(ex, 409, "请等待回复完成再更改归档状态。");
+                    return;
+                }
+                boolean archive = path.equals("/api/archive");
+                if (archive) harness.archive(id, cwd);
+                else harness.restore(id, cwd);
+                json(ex, 200, MAPPER.createObjectNode().put("id", id).put("archived", archive));
+            }
             case "/api/prompt" -> {
                 String prompt = body.path("prompt").textValue();
                 if (prompt == null || prompt.isBlank()) {
                     error(ex, 400, "请输入问题。");
                     return;
                 }
-                stream(ex, new Turn(id, prompt));
+                String model = body.path("model").textValue();
+                if (model != null && !harness.models().contains(model)) {
+                    error(ex, 400, "模型不可用。");
+                    return;
+                }
+                stream(ex, new Turn(id, prompt, model));
             }
             case "/api/cancel" -> {
                 Turn turn = running.get(id);
@@ -203,13 +250,15 @@ public final class WebServer implements AutoCloseable {
     private final class Turn implements Runnable {
         final String id;
         final String prompt;
+        final String model;
         final ArrayBlockingQueue<ObjectNode> events = new ArrayBlockingQueue<>(64);
         final Thread worker = Thread.ofVirtual().unstarted(this);
         volatile boolean cancelled;
 
-        Turn(String id, String prompt) {
+        Turn(String id, String prompt, String model) {
             this.id = id;
             this.prompt = prompt;
+            this.model = model;
         }
 
         void cancel() {
@@ -231,7 +280,9 @@ public final class WebServer implements AutoCloseable {
         public void run() {
             try {
                 if (cancelled) return;
-                String result = harness.run(id, cwd, prompt, this::emit);
+                String result = model == null ? harness.run(id, cwd, prompt, this::emit)
+                        : harness.run(id, cwd, prompt, this::emit,
+                        new Harness.TurnOptions(model, harness.effort(), null, null, null));
                 emit(MAPPER.createObjectNode().put("type", "done").put("text", result));
             } catch (Exception failure) {
                 if (cancelled || Thread.currentThread().isInterrupted()) return;

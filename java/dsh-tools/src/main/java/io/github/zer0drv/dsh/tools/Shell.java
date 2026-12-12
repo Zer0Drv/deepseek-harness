@@ -1,10 +1,12 @@
 package io.github.zer0drv.dsh.tools;
 
+import io.github.zer0drv.dsh.security.ShellSandbox;
 import io.github.zer0drv.dsh.security.Workspace;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -15,7 +17,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 final class Shell {
     private Shell() {}
 
-    static String run(Workspace workspace, Path cwd, String command, int timeoutMs) throws Exception {
+    static void approve(Workspace workspace, ShellSandbox sandbox, Path cwd, String command, int timeoutMs,
+                        String state) throws Exception {
+        if (command.indexOf(0) >= 0) throw new IllegalArgumentException("NUL in command");
         // Ensure a displayed approval request cannot reorder or hide parts of the command.
         if (command.codePoints().anyMatch(c -> Character.getType(c) == Character.FORMAT)
                 || cwd.toString().codePoints().anyMatch(c -> Character.getType(c) == Character.FORMAT)) {
@@ -23,28 +27,40 @@ final class Shell {
         }
         // JSON quotes terminal controls such as ESC and newlines.
         var request = MAPPER.createObjectNode().put("cwd", cwd.toString()).put("command", command)
-                .put("timeoutMs", timeoutMs);
-        workspace.approveShell("Run unsandboxed bash: " + request);
+                .put("timeoutMs", timeoutMs).put("writeSandbox", sandbox.backend());
+        if (!state.equals("one-shot")) {
+            request.remove("cwd");
+            request.put("persistentShellState", state).put("initialDirectory", cwd.toString());
+        }
+        if (!sandbox.backend().equals("off")) request.put("writableWorkspace", workspace.root().toString());
+        workspace.approveShell("Run Bash with host read and network access: " + request);
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         workspace.resolve(cwd.toString(), false);
-        var builder = new ProcessBuilder("/bin/bash", "--noprofile", "--norc", "-c", command)
-                .directory(cwd.toFile()).redirectErrorStream(true);
-        builder.environment().clear();
-        builder.environment().put("PATH", "/usr/bin:/bin");
-        builder.environment().put("LANG", "C.UTF-8");
-        Process process = builder.start();
+    }
+
+    static String run(Workspace workspace, ShellSandbox sandbox, Path cwd, String command, int timeoutMs) throws Exception {
+        approve(workspace, sandbox, cwd, command, timeoutMs, "one-shot");
+        Process process = sandbox.start(workspace.root(), cwd,
+                List.of("/bin/bash", "--noprofile", "--norc", "-c", command));
         try {
             process.getOutputStream().close();
             var capture = new FutureTask<>(() -> capture(process));
             Thread.startVirtualThread(capture);
             if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) throw new TimeoutException("Shell timed out");
-            return "exit_code=" + process.exitValue() + "\n" + capture.get(2, TimeUnit.SECONDS);
+            String output = capture.get(2, TimeUnit.SECONDS);
+            int status = process.exitValue();
+            checkLauncher(sandbox, status, output);
+            return "exit_code=" + status + "\n" + output;
         } finally {
-            if (process.isAlive()) {
-                process.descendants().forEach(ProcessHandle::destroyForcibly);
-                process.destroyForcibly();
-            }
+            ShellSandbox.stop(process);
             process.getInputStream().close();
+        }
+    }
+
+    static void checkLauncher(ShellSandbox sandbox, int status, String output) throws IOException {
+        if ((status == 125 && sandbox.backend().equals("landlock") && output.startsWith("landlock-run: "))
+                || (status != 0 && sandbox.backend().equals("bwrap") && output.startsWith("bwrap: "))) {
+            throw new IOException("Native shell launcher failed (" + sandbox.backend() + "): " + output);
         }
     }
 

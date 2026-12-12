@@ -11,6 +11,12 @@ if (args.length !== 2 || args[0] !== '--profile' || !['sdk', 'sdk-minimal'].incl
   throw new Error('Expected --profile sdk or --profile sdk-minimal without patches')
 }
 if (process.env.DSH_JAVA_DEMO === '1') args.push('--demo')
+if (process.env.DSH_JAVA_PERMISSION_MODE) {
+  if (!['read-only', 'workspace-write'].includes(process.env.DSH_JAVA_PERMISSION_MODE)) {
+    throw new Error('Expected read-only or workspace-write for DSH_JAVA_PERMISSION_MODE')
+  }
+  args.push('--permission-mode', process.env.DSH_JAVA_PERMISSION_MODE)
+}
 if (!process.env.DSH_JAVA_HOME && process.env.DSH_HOME) {
   args.push('--home', join(process.env.DSH_HOME, 'java'))
 }

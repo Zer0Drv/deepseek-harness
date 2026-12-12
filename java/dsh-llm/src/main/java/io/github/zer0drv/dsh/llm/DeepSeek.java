@@ -2,20 +2,13 @@ package io.github.zer0drv.dsh.llm;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.zer0drv.dsh.core.Model;
+import io.github.zer0drv.dsh.llm.SseStream.Failure;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.net.http.HttpTimeoutException;
 import java.time.Duration;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -26,12 +19,6 @@ import static io.github.zer0drv.dsh.core.Json.MAPPER;
 public final class DeepSeek implements Model {
     public static final String DEFAULT_ROOT = "https://api.deepseek.com/anthropic";
     public static final String DEFAULT_MODEL = "deepseek-flash";
-    private static final int ATTEMPTS = 3;
-    private static final HttpClient CLIENT = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(20))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
-
     private final URI endpoint;
     private final String apiKey;
     private final String model;
@@ -69,47 +56,31 @@ public final class DeepSeek implements Model {
     @Override
     public ArrayNode complete(String system, ArrayNode messages, ArrayNode tools, Consumer<String> text)
             throws IOException, InterruptedException {
-        HttpRequest request = request(system, messages, tools);
-        for (int attempt = 1; ; attempt++) {
-            MessagesStream stream = new MessagesStream(text);
-            Failure failure;
-            try {
-                HttpResponse<java.io.InputStream> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());
-                try (var body = response.body()) {
-                    int status = response.statusCode();
-                    if (status < 200 || status >= 300) {
-                        String wait = response.headers().firstValue("retry-after").orElse("");
-                        throw Failure.http(status, retryMillis(wait));
-                    }
-                    return stream.read(body, Duration.ofMinutes(5));
-                }
-            } catch (Failure e) {
-                failure = e;
-            } catch (IOException e) {
-                failure = new Failure(e instanceof HttpTimeoutException ? "TIMEOUT" : "TRANSPORT", true);
-            }
-            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-            // Once text has reached a caller, a replay would duplicate visible output.
-            if (stream.published() || attempt == ATTEMPTS || !failure.retryable || failure.retryMillis > 60_000) {
-                throw failure;
-            }
-            Thread.sleep(Math.max(200L << (attempt - 1), failure.retryMillis));
-        }
+        return complete(system, messages, tools, text, 0);
     }
 
-    private HttpRequest request(String system, ArrayNode messages, ArrayNode tools) throws IOException {
+    @Override
+    public ArrayNode complete(String system, ArrayNode messages, ArrayNode tools, Consumer<String> text, int maxTokens)
+            throws IOException, InterruptedException {
+        if (maxTokens < 0) throw new IllegalArgumentException("maxTokens must be nonnegative");
+        HttpRequest request = request(system, messages, tools, maxTokens);
+        return SseStream.post("DeepSeek Messages", request, () -> new MessagesStream(text));
+    }
+
+    private HttpRequest request(String system, ArrayNode messages, ArrayNode tools, int maxTokens) throws IOException {
         if (apiKey.isBlank() && "api.deepseek.com".equalsIgnoreCase(endpoint.getHost())) {
             throw new Failure("MISSING_CREDENTIAL: set DEEPSEEK_API_KEY", false);
         }
         if (apiKey.chars().anyMatch(c -> c < 33 || c > 126)) {
             throw new Failure("INVALID_CREDENTIAL: check DEEPSEEK_API_KEY", false);
         }
-        var body = MAPPER.createObjectNode().put("model", model).put("stream", true).put("max_tokens", 256_000);
+        var body = MAPPER.createObjectNode().put("model", model).put("stream", true)
+                .put("max_tokens", maxTokens == 0 ? 256_000 : maxTokens);
         body.putObject("thinking").put("type", "off".equals(effort) ? "disabled" : "enabled");
         if (!"off".equals(effort)) body.putObject("output_config").put("effort", effort);
         if (system != null && !system.isEmpty()) body.put("system", system);
         if (!tools.isEmpty()) body.set("tools", tools);
-        body.set("messages", history(messages));
+        body.set("messages", MessagesHistory.normalize(messages));
         var builder = HttpRequest.newBuilder(endpoint)
                 .timeout(Duration.ofMinutes(5))
                 .header("content-type", "application/json")
@@ -133,87 +104,6 @@ public final class DeepSeek implements Model {
                 case "tool_result" -> collectFeatures(block.path("content"), features);
                 case "tool_addition", "tool_removal" -> features.add("mid-conversation-tool-changes-2026-07-01");
             }
-        }
-    }
-
-    /** Keep persisted input immutable while validating call/result adjacency for the wire. */
-    private static ArrayNode history(ArrayNode messages) throws Failure {
-        var result = MAPPER.createArrayNode();
-        var pending = new HashSet<String>();
-        for (JsonNode message : messages) {
-            boolean assistant = "assistant".equals(message.path("role").asText());
-            var content = message.path("content");
-            if (content.isArray() && (assistant || "user".equals(message.path("role").asText()))) {
-                if (assistant && !pending.isEmpty()) throw unresolved();
-                ObjectNode copy = result.addObject().put("role", assistant ? "assistant" : "user");
-                var blocks = copy.putArray("content");
-                if (!assistant) {
-                    for (var block : content) {
-                        if (!"tool_result".equals(block.path("type").asText())) continue;
-                        if (!pending.remove(block.path("tool_use_id").textValue())) throw unresolved();
-                        blocks.add(block);
-                    }
-                    if (!pending.isEmpty()) throw unresolved();
-                }
-                for (var block : content) {
-                    String type = block.path("type").asText();
-                    if (assistant && "text".equals(type) && block.path("text").asText().isEmpty()) continue;
-                    if (!assistant && "tool_result".equals(type)) continue;
-                    if (assistant && "tool_use".equals(type)) {
-                        String id = block.path("id").textValue();
-                        if (id == null || id.isBlank() || !pending.add(id)) throw unresolved();
-                    }
-                    blocks.add(block);
-                }
-                if (assistant && blocks.isEmpty()) result.remove(result.size() - 1);
-            } else {
-                if (!pending.isEmpty()) throw unresolved();
-                result.add(message);
-            }
-        }
-        if (!pending.isEmpty()) throw unresolved();
-        return result;
-    }
-
-    private static Failure unresolved() {
-        return new Failure("INVALID_REQUEST: unmatched tool calls or results", false);
-    }
-
-    private static long retryMillis(String value) {
-        if (value.isEmpty()) return 0;
-        if (value.matches("[0-9]+(\\.[0-9]+)?")) return (long) Math.ceil(Double.parseDouble(value) * 1000);
-        try {
-            var date = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME);
-            return Math.max(0, date.toInstant().toEpochMilli() - System.currentTimeMillis());
-        } catch (DateTimeParseException | ArithmeticException ignored) {
-            return 0;
-        }
-    }
-
-    /** Never surface a server-supplied error body, which could echo the request or credentials. */
-    static final class Failure extends IOException {
-        final boolean retryable;
-        final long retryMillis;
-
-        Failure(String code, boolean retryable) {
-            this(code, retryable, 0);
-        }
-
-        Failure(String code, boolean retryable, long retryMillis) {
-            super("DeepSeek Messages: " + code);
-            this.retryable = retryable;
-            this.retryMillis = retryMillis;
-        }
-
-        static Failure http(int status, long retryMillis) {
-            String code = switch (status) {
-                case 401, 403 -> "AUTH";
-                case 402 -> "QUOTA";
-                case 429 -> "RATE_LIMIT";
-                case 400, 413 -> "INVALID_REQUEST";
-                default -> status >= 500 ? "SERVER" : "HTTP_" + status;
-            };
-            return new Failure(code + " (HTTP " + status + ")", status >= 500 || status == 429 || status == 408, retryMillis);
         }
     }
 }

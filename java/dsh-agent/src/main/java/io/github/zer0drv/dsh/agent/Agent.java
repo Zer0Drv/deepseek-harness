@@ -12,6 +12,7 @@ import io.github.zer0drv.dsh.tools.WorkspaceTools;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -19,6 +20,16 @@ import static io.github.zer0drv.dsh.core.Json.MAPPER;
 
 /** A run owns the workspace tool registry and stages one complete turn before committing. */
 public final class Agent implements Harness {
+    /** Models are chosen from a launcher-owned catalog. The client cannot supply an endpoint or credentials. */
+    public record Routing(String defaultModel, String effort, List<String> choices,
+                          BiFunction<String, String, Model> factory) {
+        public Routing {
+            choices = List.copyOf(choices);
+            if (!choices.contains(defaultModel)) throw new IllegalArgumentException("Missing default model");
+            Objects.requireNonNull(factory);
+        }
+    }
+
     private static final int CONTEXT_CHARS = 240_000;
     private final Sessions sessions;
     private final Model model;
@@ -26,6 +37,9 @@ public final class Agent implements Harness {
     private final Predicate<String> approve;
     private final List<Tool> extensions;
     private final int maxSteps;
+    private final String sandbox;
+    private final Routing routing;
+    private final boolean persistentShell;
     private final Set<String> active = ConcurrentHashMap.newKeySet();
 
     public Agent(Sessions sessions, Model model) {
@@ -34,6 +48,19 @@ public final class Agent implements Harness {
 
     public Agent(Sessions sessions, Model model, String mode, Predicate<String> approve,
                  List<Tool> extensions, int maxSteps) {
+        this(sessions, model, mode, approve, extensions, maxSteps, "off", null);
+    }
+
+    public Agent(Sessions sessions, Model model, String mode, Predicate<String> approve,
+                 List<Tool> extensions, int maxSteps, String sandbox, Routing routing) {
+        this(sessions, model, mode, approve, extensions, maxSteps, sandbox, routing, false);
+    }
+
+    public Agent(Sessions sessions, Model model, String mode, Predicate<String> approve,
+                 List<Tool> extensions, int maxSteps, String sandbox, Routing routing, boolean persistentShell) {
+        this.sandbox = sandbox;
+        this.routing = routing;
+        this.persistentShell = persistentShell;
         this.sessions = Objects.requireNonNull(sessions);
         this.model = Objects.requireNonNull(model);
         this.mode = mode;
@@ -47,14 +74,48 @@ public final class Agent implements Harness {
     @Override public String create(String id, Path cwd) throws Exception { return sessions.create(id, cwd); }
     @Override public ArrayNode history(String id, Path cwd) throws Exception { return sessions.history(id, cwd); }
     @Override public ArrayNode list(Path cwd) throws Exception { return sessions.list(cwd); }
+    @Override public ArrayNode archived(Path cwd) throws Exception { return sessions.archived(cwd); }
+    @Override public ObjectNode events(String id, Path cwd, long after, int limit) throws Exception {
+        return sessions.events(id, cwd, after, limit);
+    }
+    @Override public void archive(String id, Path cwd) throws Exception {
+        if (!active.add(id)) throw new IllegalStateException("Cannot archive an active session");
+        try { sessions.archive(id, cwd); } finally { active.remove(id); }
+    }
+    @Override public void restore(String id, Path cwd) throws Exception { sessions.restore(id, cwd); }
+    @Override public String model() { return routing == null ? Harness.super.model() : routing.defaultModel(); }
+    @Override public String effort() { return routing == null ? Harness.super.effort() : routing.effort(); }
+    @Override public List<String> models() { return routing == null ? Harness.super.models() : routing.choices(); }
+
+    private Model selectModel(TurnOptions options) {
+        if (options == null) return model;
+        if (options.maxTokens() != null && options.maxTokens() <= 0) {
+            throw new IllegalArgumentException("maxTokens must be positive");
+        }
+        String selected = Objects.requireNonNullElse(options.model(), model());
+        String effort = Objects.requireNonNullElse(options.effort(), effort());
+        if (!models().contains(selected)) throw new IllegalArgumentException("Model unavailable");
+        return routing == null ? model : routing.factory().apply(selected, effort);
+    }
 
     @Override
     public String run(String id, Path cwd, String prompt, Consumer<ObjectNode> events) throws Exception {
-        return run(id,cwd,prompt,null,events);
+        return run(id, cwd, prompt, null, events, null);
+    }
+
+    @Override
+    public String run(String id, Path cwd, String prompt, Consumer<ObjectNode> events, TurnOptions options)
+            throws Exception {
+        return run(id, cwd, prompt, null, events, Objects.requireNonNull(options));
     }
 
     /** Attach a workspace image to this turn only. The bytes are never persisted. */
     public String run(String id, Path cwd, String prompt, Path image, Consumer<ObjectNode> events) throws Exception {
+        return run(id, cwd, prompt, image, events, null);
+    }
+
+    private String run(String id, Path cwd, String prompt, Path image, Consumer<ObjectNode> events,
+                       TurnOptions options) throws Exception {
         if (prompt == null || prompt.isBlank()) throw new IllegalArgumentException("Prompt is empty");
         if (!active.add(id)) throw new IllegalStateException("A turn is already in progress for this session");
         try {
@@ -63,27 +124,45 @@ public final class Agent implements Harness {
             int turn = 1;
             for (JsonNode message : previous) if (startsTurn(message)) turn++;
             events.accept(status("turn_start", turn));
+            String answer;
             try {
-                ObjectNode attachment = image == null ? null : Attachment.image(root, image);
-                String answer = loop(id, root, prompt, turn, previous, attachment, events);
-                events.accept(status("turn_end", turn).set("reason", reason("completed")));
-                return answer;
+                var staged = MAPPER.createArrayNode();
+                try (var registry = new WorkspaceTools(root, mode, approve, sandbox, persistentShell)) {
+                    ObjectNode attachment = image == null ? null : Attachment.image(root, image);
+                    answer = loop(staged, root, prompt, turn, previous, attachment, events, registry, options);
+                }
+                checkCancelled();
+                sessions.append(id, root, staged);
             } catch (Exception e) {
+                boolean interrupted = Thread.interrupted();
+                boolean cancelled = interrupted || e instanceof InterruptedException;
+                try {
+                    sessions.recordFailure(id, root, cancelled);
+                } catch (Exception diagnostic) {
+                    e.addSuppressed(diagnostic);
+                } finally {
+                    if (interrupted) Thread.currentThread().interrupt();
+                }
                 events.accept(status("turn_end", turn).set("reason",
-                        reason(e instanceof InterruptedException ? "cancelled" : "failed")));
+                        reason(cancelled ? "cancelled" : "failed")));
                 throw e;
             }
+            events.accept(status("turn_end", turn).set("reason", reason("completed")));
+            return answer;
         } finally {
             active.remove(id);
         }
     }
 
-    private String loop(String id, Path root, String prompt, int turn, ArrayNode previous, ObjectNode attachment,
-                        Consumer<ObjectNode> events) throws Exception {
+    private String loop(ArrayNode staged, Path root, String prompt, int turn, ArrayNode previous, ObjectNode attachment,
+                        Consumer<ObjectNode> events, WorkspaceTools registry, TurnOptions options) throws Exception {
+        Model selectedModel = selectModel(options);
+        int maxTokens = options == null || options.maxTokens() == null ? 0 : options.maxTokens();
         var tools = new LinkedHashMap<String, Tool>();
         var definitions = MAPPER.createArrayNode();
-        var available = new ArrayList<>(new WorkspaceTools(root, mode, approve).tools());
+        var available = new ArrayList<>(registry.tools());
         available.addAll(extensions);
+        if (options != null && options.questions() != null) available.add(new AskUser(options.questions()));
         for (var tool : available) {
             if (tools.putIfAbsent(tool.name(), tool) != null)
                 throw new IllegalArgumentException("Duplicate tool: " + tool.name());
@@ -98,7 +177,6 @@ public final class Agent implements Harness {
                 Workspace: %s
                 Permission mode for built-in tools: %s
                 """.formatted(root, mode);
-        var staged = MAPPER.createArrayNode();
         staged.addObject().put("role","user").putArray("content").addObject()
                 .put("type","text").put("text",prompt);
         if (attachment != null) {
@@ -115,8 +193,8 @@ public final class Agent implements Harness {
                 ((ArrayNode) user.get("content")).set(1,attachment);
                 request.set(first,user);
             }
-            var blocks = model.complete(system, request, definitions,
-                    delta -> events.accept(event("text").put("text", delta)));
+            var blocks = selectedModel.complete(system, request, definitions,
+                    delta -> events.accept(event("text").put("text", delta)), maxTokens);
             checkCancelled();
             if (blocks == null || blocks.isEmpty()) throw new IllegalStateException("Empty model response");
             var calls = new ArrayList<JsonNode>();
@@ -139,7 +217,6 @@ public final class Agent implements Harness {
                 events.accept(status("step_end", turn).put("step", step));
                 if (answer.isEmpty()) throw new IllegalStateException("Model returned no final text");
                 checkCancelled();
-                sessions.append(id, root, staged);
                 return answer.toString();
             }
             if (step == maxSteps) break;
@@ -155,6 +232,13 @@ public final class Agent implements Harness {
                 try {
                     Tool tool = tools.get(name);
                     if (tool == null) throw new IllegalArgumentException("Tool unavailable: " + name);
+                    if (options != null && !(tool instanceof AskUser)
+                            && (extensions.contains(tool) || !Set.of("read", "list", "glob", "grep").contains(name))) {
+                        if (options.approval() == null || !options.approval().allow(name, callId, input.toString())) {
+                            throw new SecurityException("Tool operation not approved");
+                        }
+                        checkCancelled();
+                    }
                     output = Objects.requireNonNull(tool.execute(input.deepCopy()));
                 } catch (InterruptedException interrupted) {
                     throw interrupted;
@@ -172,6 +256,39 @@ public final class Agent implements Harness {
             events.accept(status("step_end", turn).put("step", step));
         }
         throw new IllegalStateException("Model step limit reached (" + maxSteps + ")");
+    }
+
+    private record AskUser(Questions questions) implements Tool {
+        public String name() { return "ask_user_question"; }
+        public String description() { return "Ask the user a short question and wait for an answer."; }
+        public ObjectNode schema() {
+            var schema = MAPPER.createObjectNode().put("type", "object");
+            schema.putArray("required").add("questions");
+            var item = schema.putObject("properties").putObject("questions").put("type", "array")
+                    .put("minItems", 1).put("maxItems", 8).putObject("items").put("type", "object");
+            item.putArray("required").add("id").add("question");
+            var fields = item.putObject("properties");
+            for (String key : List.of("id", "question", "header", "detail")) fields.putObject(key).put("type", "string");
+            fields.putObject("multiSelect").put("type", "boolean");
+            var option = fields.putObject("options").put("type", "array").putObject("items").put("type", "object");
+            option.putArray("required").add("label");
+            option.putObject("properties").putObject("label").put("type", "string");
+            return schema;
+        }
+        public String execute(ObjectNode input) throws Exception {
+            if (!(input.get("questions") instanceof ArrayNode items) || items.isEmpty() || items.size() > 8) {
+                throw new IllegalArgumentException("Expected 1 to 8 questions");
+            }
+            var ids = new HashSet<String>();
+            for (var item : items) {
+                if (!item.path("id").isTextual() || item.get("id").asText().isBlank()
+                        || !ids.add(item.get("id").textValue()) || !item.path("question").isTextual()
+                        || item.get("question").asText().isBlank() || item.has("intent")) {
+                    throw new IllegalArgumentException("Invalid question");
+                }
+            }
+            return Objects.requireNonNull(questions.ask(items)).toString();
+        }
     }
 
     // Drop only complete older turns. Never detach a tool_result from its tool_use.

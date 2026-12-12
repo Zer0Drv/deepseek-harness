@@ -1,103 +1,162 @@
 package io.github.zer0drv.dsh.plugin;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.zer0drv.dsh.core.Tool;
 
 import java.io.IOException;
-import java.net.URL;
-import java.net.URLClassLoader;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
+import java.nio.file.ClosedWatchServiceException;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Enumeration;
-import java.util.HashSet;
+import java.nio.file.WatchService;
 import java.util.List;
-import java.util.ServiceConfigurationError;
-import java.util.ServiceLoader;
-import java.util.jar.Attributes;
-import java.util.jar.JarFile;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Consumer;
+
+import static java.nio.file.StandardWatchEventKinds.*;
 
 /**
  * Loads trusted, self-contained tool JARs. Class loaders separate dependencies,
  * but deliberately do not provide a security sandbox.
  */
 public final class Plugins implements AutoCloseable {
-    private final ArrayDeque<AutoCloseable> resources = new ArrayDeque<>();
-    private final List<Tool> tools;
-    private boolean closed;
+    private final Path directory;
+    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock(true);
+    private PluginGeneration current;
+    private WatchService watcher;
 
     public Plugins(Path directory) throws IOException {
-        var discovered = new ArrayList<Tool>();
-        var names = new HashSet<String>();
-        try (var paths = Files.list(directory)) {
-            for (Path path : paths.filter(p -> p.getFileName().toString().endsWith(".jar")).sorted().toList()) {
-                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    throw new IOException("Expected a regular plugin JAR: " + path);
-                }
-                try (var jar = new JarFile(path.toFile())) {
-                    var manifest = jar.getManifest();
-                    if (manifest != null && manifest.getMainAttributes().containsKey(Attributes.Name.CLASS_PATH)) {
-                        throw new IOException("Bundle plugin dependencies inside the JAR: " + path);
-                    }
-                }
-                var loader = new PluginLoader(path.toUri().toURL());
-                resources.push(loader);
-                for (Tool tool : ServiceLoader.load(Tool.class, loader)) {
-                    if (tool.getClass().getClassLoader() != loader) {
-                        throw new IOException("Provider must be packaged in " + path);
-                    }
-                    if (tool instanceof AutoCloseable resource) resources.push(resource);
-                    String name = tool.name();
-                    if (name == null || !name.matches("[A-Za-z0-9_-]{1,64}") || !names.add(name)) {
-                        throw new IOException("Invalid or duplicate plugin tool name: " + name);
-                    }
-                    discovered.add(tool);
-                }
-            }
-            tools = List.copyOf(discovered);
-        } catch (IOException | RuntimeException | LinkageError | ServiceConfigurationError cause) {
-            try {
-                close();
-            } catch (IOException cleanup) {
-                cause.addSuppressed(cleanup);
-            }
-            throw new IOException("Could not load plugins from " + directory + ": " + cause.getMessage(), cause);
+        this.directory = PluginDirectory.checkedDirectory(directory);
+        current = new PluginGeneration(this.directory);
+    }
+
+    /** Direct handles for clients that keep this generation for the lifetime of their work. */
+    public List<Tool> tools() {
+        lock.readLock().lock();
+        try {
+            return List.copyOf(active().tools.values());
+        } finally {
+            lock.readLock().unlock();
         }
     }
 
-    public synchronized List<Tool> tools() {
-        if (closed) throw new IllegalStateException("Plugin directory is closed");
-        return tools;
+    /** Handles keep their name, but dispatch to the latest successful generation. */
+    public List<Tool> liveTools() {
+        lock.readLock().lock();
+        try {
+            return active().tools.keySet().stream().<Tool>map(LiveTool::new).toList();
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    private PluginGeneration active() {
+        if (current == null) throw new IllegalStateException("Plugin directory is closed");
+        return current;
+    }
+
+    /** Stage first, then wait for running live calls before swapping and disposing old providers. */
+    public synchronized void reload() throws IOException {
+        var previous = active();
+        var next = new PluginGeneration(PluginDirectory.checkedDirectory(directory));
+        lock.writeLock().lock();
+        try {
+            current = next;
+        } finally {
+            lock.writeLock().unlock();
+        }
+        previous.close();
+    }
+
+    public synchronized void watch(Consumer<IOException> onFailure) throws IOException {
+        active();
+        if (watcher != null) throw new IllegalStateException("Already watching plugins");
+        var service = directory.getFileSystem().newWatchService();
+        try {
+            directory.register(service, ENTRY_CREATE, ENTRY_MODIFY, ENTRY_DELETE);
+            watcher = service;
+            Thread.ofVirtual().name("dsh-plugin-watcher").start(() -> observe(service, onFailure));
+        } catch (IOException | RuntimeException failure) {
+            service.close();
+            throw failure;
+        }
+    }
+
+    private void observe(WatchService service, Consumer<IOException> onFailure) {
+        try {
+            while (true) {
+                var key = service.take();
+                Thread.sleep(150); // Coalesce editor writes and rename events.
+                boolean changed = key.pollEvents().stream().anyMatch(event ->
+                        event.kind() == OVERFLOW || event.context().toString().endsWith(".jar"));
+                if (!key.reset()) {
+                    onFailure.accept(new IOException("Plugin directory unavailable"));
+                    return;
+                }
+                if (changed) {
+                    try {
+                        synchronized (this) {
+                            if (current == null) return;
+                            reload();
+                        }
+                    } catch (IOException failure) {
+                        onFailure.accept(failure);
+                    }
+                }
+            }
+        } catch (ClosedWatchServiceException ignored) {
+            // Owner closed.
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Override
     public synchronized void close() throws IOException {
-        if (closed) return;
-        closed = true;
-        IOException failures = null;
-        while (!resources.isEmpty()) {
-            try {
-                resources.pop().close();
-            } catch (Exception | LinkageError cause) {
-                if (cause instanceof InterruptedException) Thread.currentThread().interrupt();
-                if (failures == null) failures = new IOException("Plugin cleanup failed");
-                failures.addSuppressed(cause);
-            }
+        if (current == null) return;
+        var previous = current;
+        lock.writeLock().lock();
+        try {
+            current = null;
+        } finally {
+            lock.writeLock().unlock();
         }
-        if (failures != null) throw failures;
+        try (previous) {
+            if (watcher != null) watcher.close();
+        }
     }
 
-    private static final class PluginLoader extends URLClassLoader {
-        PluginLoader(URL jar) {
-            super(new URL[]{jar}, Tool.class.getClassLoader());
+    private final class LiveTool implements Tool {
+        private final String name;
+
+        LiveTool(String name) { this.name = name; }
+
+        @Override
+        public String name() { return name; }
+
+        private Tool target() {
+            Tool tool = active().tools.get(name);
+            if (tool == null) throw new IllegalStateException("Plugin tool unloaded: " + name);
+            return tool;
         }
 
         @Override
-        public Enumeration<URL> getResources(String name) throws IOException {
-            // Keep the host Tool type, but do not instantiate unrelated providers from its class path.
-            return name.equals("META-INF/services/" + Tool.class.getName())
-                    ? findResources(name) : super.getResources(name);
+        public String description() {
+            lock.readLock().lock();
+            try { return target().description(); }
+            finally { lock.readLock().unlock(); }
+        }
+
+        @Override
+        public ObjectNode schema() {
+            lock.readLock().lock();
+            try { return target().schema().deepCopy(); }
+            finally { lock.readLock().unlock(); }
+        }
+
+        @Override
+        public String execute(ObjectNode input) throws Exception {
+            lock.readLock().lockInterruptibly();
+            try { return target().execute(input); }
+            finally { lock.readLock().unlock(); }
         }
     }
 }

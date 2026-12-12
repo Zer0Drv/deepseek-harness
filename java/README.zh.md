@@ -4,7 +4,7 @@
 
 [架构与开发](docs/architecture.md) · [迁移清单](docs/migration.md) · [上游兼容性测试](docs/compatibility.md)
 
-DSH Java 是基于 [DeepSeek Harness](../README.zh.md) 的独立 Java 21 移植项目。当前版本 **0.1.0** 提供命令行、本地中文 Web、Electron 启动器、Java SDK 和两种标准输入输出服务。项目处于开发阶段，与 DeepSeek 官方无隶属关系。
+DSH Java 是基于 [DeepSeek Harness](../README.zh.md) 的独立 Java 21 移植项目。当前版本 **0.2.0-SNAPSHOT** 提供命令行、本地中文 Web、Electron 启动器、Java SDK 和两种标准输入输出服务。项目处于开发阶段，与 DeepSeek 官方无隶属关系。
 
 ## 先在本地运行
 
@@ -38,7 +38,7 @@ java -jar dsh-cli/target/dsh-java.jar web --no-open
 | `headless` | 多轮会话、流式事件、模型重试、图片输入 | [模型](docs/llm.md) · [图片](docs/attachments.md) |
 | `headless --permission-mode workspace-write` | 文件编辑、搜索和补丁 | [工具与审批](docs/tools.md) |
 | `headless --plugin-dir`、`--skills-dir`、`--mcp-command`、`--lsp-command` | Java SPI、技能、MCP、Cordis 工具桥接和 LSP 查询 | [插件](docs/plugins.md) · [语言服务器](docs/tools.md) |
-| `session` | 列表、历史导入、V4 日志导出 | [会话](docs/sessions.md) |
+| `session` | 全文搜索、统计、分页、归档、回放和导入导出 | [会话](docs/sessions.md) |
 | `workflow`、`jobs` | 分阶段并行任务、到期任务、取消与恢复 | [工作流](docs/architecture.md) · [队列](docs/jobs.md) |
 | `sdk`、`sdk-minimal`、`acp` | Java 客户端、SDK JSON-RPC、ACP v1 子集 | [协议与客户端](docs/rpc.md) |
 | `web`、Electron | 中文界面、会话搜索、工具记录和取消生成 | [Web](docs/web.md) · [桌面](docs/desktop.md) |
@@ -47,9 +47,9 @@ java -jar dsh-cli/target/dsh-java.jar web --no-open
 
 ## 兼容范围
 
-- Java 核心和内置网页无需 Node.js。网页使用本地 HTTP 和 NDJSON 流。原版 React 插件、Typert WebSocket 协议和完整的桌面宿主尚未迁移。
-- 支持导入 V0–V4 的对话和工具记录。历史附件、运行权限、原始流式时序及子代理关系不随记录恢复。
-- 上游 TypeScript 和 Python SDK 可通过启动适配器完成文本对话及续聊。客户端审批、全部插件注入、远程工作区、操作系统沙箱与原版自动化功能仍有差距。
-- [372 个包的迁移记录](docs/migration.md)以当前工作区为基准。部分实现不代表整个包的功能已经对齐。
+- 默认界面可独立运行。`web --ui original` 使用同一仓库构建的 Node.js 与 React，支持启动工作区中的文本对话。两种界面的历史独立保存。
+- [模型配置](docs/llm.md)支持 DeepSeek 和 `--provider openai`。SDK 和 ACP 进程可以显式启用工作区写入，客户端必须逐次批准。
+- [计划模式](docs/planning.md)限制工作区操作为只读。[打包脚本](docs/packaging.md)提供通用 ZIP 及当前平台自带运行时的版本。
+- [372 个包的迁移记录](docs/migration.md)按已验证的行为统计。原版附件、桌面宿主、扩展和会话语义仍有差距。
 
 使用 [MIT 许可](LICENSE)，保留上游版权声明。第三方依赖见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

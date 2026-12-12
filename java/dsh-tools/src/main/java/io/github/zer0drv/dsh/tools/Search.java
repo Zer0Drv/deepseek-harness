@@ -93,8 +93,8 @@ final class Search {
                 if (stop()) return TERMINATE;
                 if (!attrs.isRegularFile() || Workspace.hidden(file)) return CONTINUE;
                 var relative = file.equals(start) ? file.getFileName() : start.relativize(file);
-                if (!glob.matcher(relative.toString().replace('\\', '/')).matches()) return CONTINUE;
-                String label = workspace.root().relativize(file).toString();
+                if (!glob.matcher(relative.toString().replace(java.io.File.separatorChar, '/')).matches()) return CONTINUE;
+                String label = workspace.root().relativize(file).toString().replace(java.io.File.separatorChar, '/');
                 if (regex == null) {
                     results.add(label);
                     chars += label.length();

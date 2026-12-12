@@ -72,6 +72,22 @@ class DeepSeekTest {
     }
 
     @Test
+    void honorsOneRequestOutputLimitAndRetainsTheDefault() throws Exception {
+        var request = new AtomicReference<JsonNode>();
+        http.createContext("/v1/messages", exchange -> {
+            request.set(MAPPER.readTree(exchange.getRequestBody()));
+            send(exchange, 200, SUCCESS);
+        });
+        var model = client();
+        assertThrows(IllegalArgumentException.class, () -> model.complete("", history, tools, t -> {}, -1));
+        assertNull(request.get());
+        model.complete("", history, tools, t -> {}, 137);
+        assertEquals(137, request.get().path("max_tokens").asInt());
+        model.complete("", history, tools, t -> {});
+        assertEquals(256_000, request.get().path("max_tokens").asInt());
+    }
+
+    @Test
     void buildsMessagesRequestAndStreamsOnlyText() throws Exception {
         var request = new AtomicReference<JsonNode>();
         var headers = new AtomicReference<List<String>>();
