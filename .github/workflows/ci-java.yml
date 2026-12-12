@@ -27,6 +27,8 @@ jobs:
           - ${{ inputs.macos || 'macos-15-intel' }}
           - windows-latest
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '1'
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -47,14 +49,13 @@ jobs:
       - name: Verify Java reactor
         env:
           DSH_UPSTREAM: ${{ runner.os == 'Linux' && github.workspace || '' }}
-          PYTHONUTF8: '1'
         run: python scripts/verify_ci.py
       - name: Check the package inventory
         if: runner.os == 'Linux'
         run: python scripts/inventory.py .. | diff -u docs/migration.md -
-      - run: python scripts/test_cli.py -v
-      - run: python scripts/test_state.py -v
-      - run: node --test dsh-desktop/host.test.mjs
+      - run: python scripts/verify_ci.py python scripts/test_cli.py -v
+      - run: python scripts/verify_ci.py python scripts/test_state.py -v
+      - run: python scripts/verify_ci.py node --test dsh-desktop/host.test.mjs
       - name: Exercise original Python SDK against the JAR
         if: runner.os == 'Linux'
         env:
@@ -64,7 +65,7 @@ jobs:
           python dsh-sdk/src/test/clients/upstream.py
           python dsh-sdk/src/test/clients/question.py
       - name: Package and launch portable and platform binaries
-        run: python scripts/package_local.py --desktop
+        run: python scripts/verify_ci.py python scripts/package_local.py --desktop
       - uses: actions/upload-artifact@v6
         with:
           name: dsh-java-${{ runner.os }}-${{ runner.arch }}

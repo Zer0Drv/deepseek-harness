@@ -138,6 +138,15 @@ class HeadlessTest(unittest.TestCase):
         self.cli("--session-id", "session-unknown", "Continue", fails=True)
         self.assertEqual(len(self.http.requests), 3, "Invalid resume must not send model requests")
 
+    def test_json_output_is_utf8_even_with_windows_ansi_streams(self):
+        result = subprocess.run(
+            ["java", "-Dstdout.encoding=windows-1252", "-jar", str(JAR), "headless", "--demo", "--json",
+             "--home", str(self.home), "--cwd", str(self.cwd), "-"],
+            cwd=self.cwd, input="你好 👋".encode("utf-8"), capture_output=True, check=True, timeout=30,
+        )
+        final = json.loads(result.stdout.decode("utf-8").splitlines()[-1])
+        self.assertEqual(final["text"], "[Demo] 你好 👋")
+
     def test_rejected_request_is_not_replayed(self):
         failed = self.cli("Simulate rejection", rejected=True)
         self.assertEqual(len(self.http.requests), 1, "Do not retry HTTP 401")

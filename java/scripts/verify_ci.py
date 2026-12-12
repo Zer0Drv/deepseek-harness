@@ -1,4 +1,4 @@
-"""Run the same reactor on each CI host, surfacing Maven failures as check annotations."""
+"""Run the same reactor on each CI host, surfacing build and integration failures as check annotations."""
 import os
 from pathlib import Path
 import subprocess
@@ -8,7 +8,7 @@ from collections import deque
 
 def verify():
     wrapper = "mvnw.cmd" if os.name == "nt" else "mvnw"
-    command = [str(Path(wrapper).resolve()), "-B", "-ntp", "clean", "verify"]
+    command = sys.argv[1:] or [str(Path(wrapper).resolve()), "-B", "-ntp", "clean", "verify"]
     errors = []
     tail = deque(maxlen=6)
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -16,7 +16,7 @@ def verify():
         for line in build.stdout:
             print(line, end="", flush=True)
             tail.append(line)
-            if "[ERROR]" in line and len(errors) < 8:
+            if any(mark in line for mark in ("[ERROR]", "AssertionError", "Error:", "FAIL:", "ERROR:")) and len(errors) < 8:
                 errors.append(line)
     if build.returncode and os.getenv("GITHUB_ACTIONS") == "true":
         for line in errors or tail:

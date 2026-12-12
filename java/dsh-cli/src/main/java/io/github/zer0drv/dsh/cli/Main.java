@@ -45,6 +45,12 @@ public final class Main implements Runnable {
     public void run() { spec.commandLine().usage(System.out); }
 
     public static void main(String[] args) {
+        // JDK 21 may still select the Windows ANSI code page when stdout is piped.
+        // All CLI, SDK and ACP streams have a UTF-8 contract independent of the host locale.
+        if (!System.out.charset().equals(StandardCharsets.UTF_8))
+            System.setOut(new java.io.PrintStream(System.out, true, StandardCharsets.UTF_8));
+        if (!System.err.charset().equals(StandardCharsets.UTF_8))
+            System.setErr(new java.io.PrintStream(System.err, true, StandardCharsets.UTF_8));
         if (args.length > 1 && args[0].equals("--profile")) args = Arrays.copyOfRange(args, 1, args.length);
         var cli = new CommandLine(new Main());
         cli.setExecutionExceptionHandler((e, command, result) -> {
