@@ -1,0 +1,57 @@
+name: Java and client checks
+on:
+  push:
+    branches: [java-1.0, master]
+    paths: ['java/**', '.github/workflows/ci-java.yml', 'snapshots/session/**']
+  pull_request:
+    paths: ['java/**', '.github/workflows/ci-java.yml', 'snapshots/session/**']
+  workflow_dispatch:
+defaults:
+  run:
+    working-directory: java
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: 'java/**/pom.xml'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify on Linux with reference sessions
+        if: runner.os == 'Linux'
+        env:
+          DSH_UPSTREAM: ${{ github.workspace }}
+        run: ./mvnw -B -ntp clean verify
+      - name: Verify on macOS
+        if: runner.os == 'macOS'
+        run: ./mvnw -B -ntp clean verify
+      - name: Verify on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\mvnw.cmd -B -ntp clean verify
+      - run: python scripts/test_cli.py -v
+      - run: node --test dsh-desktop/host.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: dsh-java
+          path: java/dsh-cli/target/dsh-java.jar
+          if-no-files-found: error

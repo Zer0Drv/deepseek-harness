@@ -1,0 +1,15 @@
+target/
+.idea/
+*.iml
+.vscode/
+*.log
+*.class
+*.jar
+*.db
+*.sqlite
+.env
+.env.*
+.dsh*
+node_modules/
+dist/
+.DS_Store

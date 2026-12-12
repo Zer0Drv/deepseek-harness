@@ -1,0 +1,6 @@
+{
+  "phases": [
+    ["Describe the project layout from the files in this directory.", "Read README.md and identify the build and test commands."],
+    ["Write a short onboarding guide using both reports. Call out any conflicting evidence."]
+  ]
+}

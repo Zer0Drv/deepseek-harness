@@ -1,0 +1,21 @@
+{
+  "name": "dsh-java-desktop",
+  "productName": "DSH Java",
+  "version": "0.1.0",
+  "description": "Desktop shell for the local DSH Java Web profile",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "main.mjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test host.test.mjs",
+    "install:runtime": "install-electron"
+  },
+  "devDependencies": {
+    "electron": "44.7.0"
+  }
+}

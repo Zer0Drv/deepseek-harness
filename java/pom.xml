@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.github.zer0drv</groupId>
+  <artifactId>dsh-java</artifactId>
+  <version>0.1.0</version>
+  <packaging>pom</packaging>
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>21</maven.compiler.release>
+  </properties>
+  <modules>
+    <module>dsh-core</module>
+    <module>dsh-security</module>
+    <module>dsh-tools</module>
+    <module>dsh-llm</module>
+    <module>dsh-session</module>
+    <module>dsh-plugin</module>
+    <module>dsh-mcp</module>
+    <module>dsh-agent</module>
+    <module>dsh-workflow</module>
+    <module>dsh-web</module>
+    <module>dsh-server</module>
+    <module>dsh-sdk</module>
+    <module>dsh-acp</module>
+    <module>dsh-cli</module>
+  </modules>
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.13.4</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.14.1</version>
+        </plugin>
+        <plugin>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.5.4</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>

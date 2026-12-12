@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DSH Java · 工作空间</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/chat.css">
+  <script src="/chat.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm0 3h18"/></symbol>
+    <symbol id="panel" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+    <symbol id="branch" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/><path d="M12 7v4m-7 5v-5h14v5"/></symbol>
+    <symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M8 5H6a2 2 0 0 0-2 2v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7a2 2 0 0 0-2-2h-2M8 13l3 3 5-6"/><rect x="8" y="2" width="8" height="5" rx="2"/></symbol>
+    <symbol id="up" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+    <symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+  </svg>
+  <button class="shade" aria-label="收起侧栏" tabindex="-1"></button>
+  <aside id="sidebar">
+    <div class="brand"><img src="/mark.svg" alt="" width="32" height="32">DSH <span>Java</span>
+      <button class="quiet" id="collapse" aria-label="收起侧栏"><svg><use href="#panel"/></svg></button>
+    </div>
+    <button id="new"><svg><use href="#add"/></svg>新对话<kbd>⌘ ⇧ O</kbd></button>
+    <label class="search"><svg><use href="#search"/></svg>
+      <input type="search" id="query" placeholder="搜索历史对话" aria-label="搜索历史对话"><kbd>⌘ K</kbd>
+    </label>
+    <h2>最近对话</h2>
+    <nav id="sessions" aria-label="最近对话"></nav>
+    <div class="workspace"><svg><use href="#folder"/></svg>
+      <div><small>当前工作区</small><strong id="directory">正在读取…</strong></div>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <button class="quiet" id="expand" aria-label="显示侧栏"><svg><use href="#panel"/></svg></button>
+      <strong id="title">新对话</strong>
+      <span id="status" role="status">正在连接</span>
+    </header>
+    <div id="scroll">
+      <section id="welcome">
+        <img src="/mark.svg" alt="" width="54" height="54">
+        <h1>今天想做点什么？</h1>
+        <p id="intro">从一个具体问题开始，和 DSH 一起探索项目。</p>
+        <div class="starters">
+          <button data-prompt="请梳理当前项目的目录结构，说明主要模块和程序入口。">
+            <svg><use href="#branch"/></svg><b>了解项目</b><small>梳理目录和模块关系</small>
+          </button>
+          <button data-prompt="请解释项目的核心执行流程，从入口开始逐步说明。">
+            <svg><use href="#code"/></svg><b>解读代码</b><small>追踪关键执行流程</small>
+          </button>
+          <button data-prompt="请根据当前项目列出本地运行和测试步骤，标注所需环境。">
+            <svg><use href="#check"/></svg><b>准备测试</b><small>整理运行与验证步骤</small>
+          </button>
+        </div>
+      </section>
+      <section id="conversation" aria-label="消息"></section>
+    </div>
+    <footer>
+      <div id="notice" role="alert" hidden></div>
+      <form id="composer">
+        <textarea id="prompt" rows="1" placeholder="输入问题，或描述一个任务…" aria-label="消息内容" required></textarea>
+        <div class="actions">
+          <span id="mode">DSH Java</span>
+          <small>Enter 发送 · Shift + Enter 换行</small>
+          <button id="send" aria-label="发送" disabled><svg><use href="#up"/></svg></button>
+          <button id="cancel" type="button" aria-label="停止生成" hidden><svg><use href="#stop"/></svg></button>
+        </div>
+      </form>
+      <small class="hint">请核对生成的内容，并在执行命令前确认其影响。</small>
+    </footer>
+  </main>
+</body>
+</html>
