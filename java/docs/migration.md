@@ -106,9 +106,9 @@
 | `compaction/compaction-image-offload` | 待迁移 | — |
 | `compaction/compaction-tool-result-pruner` | 待迁移 | — |
 | `computer-use/computer-use` | 待迁移 | — |
-| `context/agent-instructions` | 待迁移 | — |
-| `context/file-reference` | 待迁移 | — |
-| `context/file-reference-local` | 待迁移 | — |
+| `context/agent-instructions` | 部分 | 显式附加项目说明和工作区文件，见 context.md |
+| `context/file-reference` | 部分 | 显式附加项目说明和工作区文件，见 context.md |
+| `context/file-reference-local` | 部分 | 显式附加项目说明和工作区文件，见 context.md |
 | `context/harness-dev-context` | 待迁移 | — |
 | `context/session-reference` | 待迁移 | — |
 | `context/time-context` | 待迁移 | — |
@@ -211,10 +211,10 @@
 | `fs/tool-fs` | 部分 | 工作区内读写、搜索和补丁，见 tools.md |
 | `fs/tool-fs-search` | 部分 | 工作区内读写、搜索和补丁，见 tools.md |
 | `fs/tool-str-replace-editor` | 部分 | 工作区内读写、搜索和补丁，见 tools.md |
-| `goal/command-goal` | 待迁移 | — |
-| `goal/goal` | 待迁移 | — |
+| `goal/command-goal` | 部分 | 本地目标状态、命令和工具，见 goals.md |
+| `goal/goal` | 部分 | 本地目标状态、命令和工具，见 goals.md |
 | `goal/goal-round-driver` | 待迁移 | — |
-| `goal/tool-goal` | 待迁移 | — |
+| `goal/tool-goal` | 部分 | 本地目标状态、命令和工具，见 goals.md |
 | `guard/repeat-tool-reminder` | 待迁移 | — |
 | `guard/timeout-policy` | 部分 | 模型、命令、LSP 和 MCP 分别设置超时 |
 | `host/directory-picker` | 待迁移 | — |
@@ -292,13 +292,13 @@
 | `settings/settings` | 待迁移 | — |
 | `shell/bash-local` | 部分 | 前台命令、同一轮持久 Bash 及其回收，见 tools.md |
 | `shell/bash-sandbox` | 部分 | 显式选择 Linux 写入隔离，见 tools.md |
-| `shell/pwsh-local` | 待迁移 | — |
+| `shell/pwsh-local` | 部分 | PowerShell 7 单次交互审批和进程管理，见 tools.md |
 | `shell/pwsh-sandbox` | 待迁移 | — |
 | `shell/shell` | 部分 | 前台命令、同一轮持久 Bash 及其回收，见 tools.md |
 | `shell/shell-env` | 待迁移 | — |
 | `shell/tool-bash` | 部分 | 前台命令、同一轮持久 Bash 及其回收，见 tools.md |
 | `shell/tool-bash-persistent` | 部分 | 前台命令、同一轮持久 Bash 及其回收，见 tools.md |
-| `shell/tool-pwsh` | 待迁移 | — |
+| `shell/tool-pwsh` | 部分 | PowerShell 7 单次交互审批和进程管理，见 tools.md |
 | `shell/tool-pwsh-persistent` | 待迁移 | — |
 | `skill/skill` | 部分 | 启动时加载本地技能，见 plugins.md |
 | `skill/skill-filesystem` | 部分 | 启动时加载本地技能，见 plugins.md |

@@ -112,3 +112,16 @@ The optional `lsp` tool accepts a workspace `file_path` and one of the operation
 Use an absolute executable path. No shell is involved. The child starts in the selected workspace with a minimal PATH and locale. Use a wrapper you control if the server requires additional environment configuration.
 
 The client opens a single stdio connection on first use. It requires UTF-16 positions and document open/close support, then opens and closes the current on-disk document for each query. It omits excluded and nonlocal locations and limits output to 100 items and 16,000 UTF-16 code units. A stalled query times out in 60 seconds. Interruption or a failed transport stops the server so a later call can reconnect. Each server process is trusted with the supplied source text. There is no automatic project discovery, language-server installation or compiler download.
+
+## 可选 PowerShell 7 / PowerShell 7
+
+`headless --powershell` 显式注册 `pwsh` 工具，要求 `--permission-mode danger-full-access` 和逐次交互审批。仅启用可信的系统安装。每个命令独立运行，不保留上次命令的变量和目录。命令可以读取宿主文件和访问网络，默认没有写入隔离。
+
+```bash
+java -jar /path/to/dsh-java.jar headless --powershell --permission-mode danger-full-access \
+  "用 PowerShell 显示当前项目的顶层目录"
+```
+
+The host searches for PowerShell 7 under `C:\Program Files\PowerShell\7` on Windows or in `/usr/bin`, `/usr/local/bin`, `/opt/microsoft/powershell/7` and `/opt/homebrew/bin` on Unix. The executable must live outside the project. Each approved call runs `pwsh -NoLogo -NoProfile -NonInteractive -Command` with a minimal environment. The launcher leaves PowerShell execution policy unchanged. The runtime may need writable cache directories. Install and initialize it from a trusted host account before enabling it.
+
+The model supplies `description`, `command`, optional workspace-relative `workdir`, and optional `timeoutMs` from 1 to 120000. Calls default to 30 seconds. Output includes the exit status and the first 51,200 bytes of combined stdout and stderr. The same `--shell-sandbox` choices apply as for Bash, including the Linux-only probe requirement. An unavailable requested sandbox prevents execution. Persistent Bash settings never change PowerShell process lifetime.

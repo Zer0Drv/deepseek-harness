@@ -17,7 +17,7 @@ npm --prefix dsh-desktop start -- --demo --cwd .
 
 ## 参数和数据
 
-桌面端接受 `--demo`、`--cwd`、`--home`、`--model`、`--effort` 和 `--max-steps`。参数前保留 npm 的 `--` 分隔符。相对路径从调用 npm 时的目录解析。通过 `JAVA_HOME` 可选择 JDK，否则使用 PATH 中的 Java。
+桌面端接受 `--demo`、`--cwd`、`--home`、`--provider`、`--model`、`--effort` 和 `--max-steps`。参数前保留 npm 的 `--` 分隔符。相对路径从调用 npm 时的目录解析。通过 `JAVA_HOME` 可选择 JDK，否则使用 PATH 中的 Java。
 
 - 未指定 `--home` 时，Java 服务使用 `DSH_JAVA_HOME` 或默认目录 `~/.dsh-java`。同一工作区、同一存储目录下的会话也能从命令行和 Web 端继续。
 - 在线模式先在进程环境中配置 `DEEPSEEK_API_KEY`，再去掉 `--demo`。请勿在命令行参数和源码中写入密钥。真实请求可能将工作区文件内容发给模型，详见[模型设置](llm.md)与[权限边界](tools.md)。

@@ -3,7 +3,11 @@ package io.github.zer0drv.dsh.cli;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.zer0drv.dsh.acp.AcpServer;
 import io.github.zer0drv.dsh.agent.Agent;
+import io.github.zer0drv.dsh.agent.Attachment;
 import io.github.zer0drv.dsh.agent.DemoModel;
+import io.github.zer0drv.dsh.agent.ProjectContext;
+import io.github.zer0drv.dsh.plugin.Goals;
+import io.github.zer0drv.dsh.tools.PowerShellTool;
 import io.github.zer0drv.dsh.core.Model;
 import io.github.zer0drv.dsh.core.Tool;
 import io.github.zer0drv.dsh.llm.Providers;
@@ -35,7 +39,7 @@ import static io.github.zer0drv.dsh.core.Json.MAPPER;
 @Command(name = "dsh", version = "DSH Java 0.2.0-SNAPSHOT", mixinStandardHelpOptions = true,
         description = "Local coding assistant for Java 21. Use --demo to run without network access.",
         subcommands = {Main.Headless.class, Main.Web.class, Main.Sdk.class, Main.Acp.class,
-                Main.Transcript.class, Main.Batch.class, Main.Queue.class, Main.Plugin.class, Remote.class})
+                Main.Transcript.class, Main.Batch.class, Main.Queue.class, Main.Plugin.class, Main.Goal.class, Remote.class})
 public final class Main implements Runnable {
     @Spec CommandLine.Model.CommandSpec spec;
     public void run() { spec.commandLine().usage(System.out); }
@@ -113,6 +117,13 @@ public final class Main implements Runnable {
         @Option(names = "--lsp-command", description = "Trust and run a local LSP server (JSON argv array)") String lsp;
         @Option(names = "--image", description = "Attach a local project image for this turn (2 MiB maximum)") Path image;
         @Option(names = "--skills-dir", description = "Load trusted local SKILL.md instructions") Path skillsDir;
+        @Option(names = "--instructions", description = "Include workspace AGENTS.md as user-provided context")
+        boolean instructions;
+        @Option(names = "--file-references", description = "Expand explicit @file references within the workspace")
+        boolean references;
+        @Option(names = "--goals", description = "Expose tools to manage the current session goal") boolean goals;
+        @Option(names = "--powershell", description = "Offer interactive PowerShell 7 with per-command approval")
+        boolean powershell;
         @Option(names = "--planning", description = "Enable session todo tools") boolean planning;
         @Option(names = "--plan-mode", description = "on or off. When on, restrict this session to planning and reads.")
         String planMode;
@@ -123,7 +134,7 @@ public final class Main implements Runnable {
             var console = System.console();
             if (console == null) return false;
             String safe = request.replaceAll("[\\p{Cntrl}\\p{Cf}]", "?");
-            return "yes".equals(console.readLine("Allow Bash operation %s? Type yes: ", safe));
+            return "yes".equals(console.readLine("Allow shell operation %s? Type yes: ", safe));
         }
 
         @Override public Integer call() throws Exception {
@@ -134,6 +145,9 @@ public final class Main implements Runnable {
             if (watchPlugins && pluginDir == null) throw new IllegalArgumentException("--watch-plugins requires --plugin-dir");
             if (persistent && !permissions.equals("danger-full-access"))
                 throw new IllegalArgumentException("--persistent-shell requires --permission-mode danger-full-access");
+            boolean interactive = System.console() != null && !json && "ask".equals(policy);
+            if (powershell && (!interactive || !permissions.equals("danger-full-access")))
+                throw new IllegalArgumentException("--powershell requires danger-full-access and an interactive approval console");
             if (planMode != null && !Set.of("on","off").contains(planMode))
                 throw new IllegalArgumentException("Choose --plan-mode on or off");
             new ShellSandbox(sandbox);
@@ -144,23 +158,23 @@ public final class Main implements Runnable {
                 prompt = new String(bytes, StandardCharsets.UTF_8).stripTrailing();
             }
             if (prompt.isBlank()) throw new IllegalArgumentException("Provide a task or pipe it to stdin");
+            image = Attachment.workspacePath(cwd, image);
             cwd = cwd.toRealPath();
             var sessions = new Sessions(home);
             if (sessionId != null) sessions.history(sessionId, cwd);
-            boolean interactive = System.console() != null && !json && "ask".equals(policy);
-            String id = sessionId == null ? sessions.create(cwd) : sessionId;
+            if (instructions || references) prompt = ProjectContext.expand(cwd, prompt, instructions, references);
+            String id = sessionId == null ? "session-" + UUID.randomUUID() : sessionId;
             var plan = new Planning(home, cwd, id, interactive ? Headless::reviewPlan : null);
             boolean restricted = planMode != null ? planMode.equals("on") : plan.active();
             if (restricted && (!permissions.equals("read-only") || pluginDir != null || mcpUrl != null
-                    || mcp != null || lsp != null || skillsDir != null || delegate))
+                    || mcp != null || lsp != null || skillsDir != null || delegate || goals))
                 throw new IllegalArgumentException("Plan mode requires read-only access without external tools or delegation");
-            if (planMode != null) plan.setActive(restricted);
             try (var plugins = pluginDir == null ? null : new Plugins(pluginDir);
                  var language = lsp == null ? null : new LspTool(List.of(MAPPER.readValue(lsp, String[].class)),cwd);
                  var peer = mcpUrl != null ? new McpClient(mcpUrl)
                         : mcp == null ? null : new McpClient(List.of(MAPPER.readValue(mcp, String[].class)), cwd)) {
                 List<Tool> extras = new ArrayList<>();
-                if (planning || planMode != null || restricted) extras.addAll(plan.tools());
+                if (powershell) extras.add(new PowerShellTool(cwd, permissions, Headless::confirm, sandbox));
                 if (language != null) extras.add(language);
                 if (skillsDir != null) extras.add(new Skills(skillsDir));
                 if (delegate) extras.add(new Workflow(agent(),cwd,4));
@@ -169,6 +183,10 @@ public final class Main implements Runnable {
                     extras.addAll(watchPlugins ? plugins.liveTools() : plugins.tools());
                 }
                 if (peer != null) extras.addAll(peer.tools());
+                if (sessionId == null) sessions.create(id, cwd);
+                if (planMode != null) plan.setActive(restricted);
+                if (planning || planMode != null || restricted) extras.addAll(plan.tools());
+                if (goals) extras.addAll(new Goals(home, cwd, id).tools());
                 Agent agent = agent(sessions, permissions, interactive ? Headless::confirm : null,
                         extras, sandbox, persistent);
                 if (json) System.out.println(MAPPER.createObjectNode().put("type", "session")
@@ -314,6 +332,20 @@ public final class Main implements Runnable {
                     .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .<ObjectNode>readValue(file.toFile());
             System.out.println(jobs.execute(Objects.requireNonNull(input,"Missing workflow")));
+            return 0;
+        }
+    }
+
+    @Command(name="goal", description="Read or manage a session goal without calling a model.", mixinStandardHelpOptions=true)
+    static final class Goal extends Storage implements Callable<Integer> {
+        @Option(names="--session-id", required=true) String sessionId;
+        @Parameters(arity="0..*", paramLabel="OBJECTIVE|edit|pause|resume|clear") String[] action = {};
+
+        public Integer call() throws Exception {
+            Path root = cwd.toRealPath();
+            new Sessions(home).stats(sessionId, root);
+            var goals = new Goals(home, root, sessionId);
+            System.out.println(action.length == 0 ? goals.get() : goals.command("/goal " + String.join(" ", action)));
             return 0;
         }
     }

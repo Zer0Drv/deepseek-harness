@@ -40,6 +40,9 @@ jobs:
           DSH_UPSTREAM: ${{ runner.os == 'Linux' && github.workspace || '' }}
           PYTHONUTF8: '1'
         run: python scripts/verify_ci.py
+      - name: Check the package inventory
+        if: runner.os == 'Linux'
+        run: python scripts/inventory.py .. | diff -u docs/migration.md -
       - run: python scripts/test_cli.py -v
       - run: python scripts/test_state.py -v
       - run: node --test dsh-desktop/host.test.mjs

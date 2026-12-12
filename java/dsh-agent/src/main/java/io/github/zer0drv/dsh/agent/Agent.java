@@ -128,7 +128,7 @@ public final class Agent implements Harness {
             try {
                 var staged = MAPPER.createArrayNode();
                 try (var registry = new WorkspaceTools(root, mode, approve, sandbox, persistentShell)) {
-                    ObjectNode attachment = image == null ? null : Attachment.image(root, image);
+                    ObjectNode attachment = image == null ? null : Attachment.read(root, Attachment.workspacePath(cwd, image));
                     answer = loop(staged, root, prompt, turn, previous, attachment, events, registry, options);
                 }
                 checkCancelled();

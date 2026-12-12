@@ -24,7 +24,20 @@ public final class Attachment {
 
     private Attachment() {}
 
+    /** Rebase only the supplied root spelling (e.g. Windows 8.3 or a macOS /var alias).
+     * Keep all descendants, including "..", for the normal workspace checks. */
+    public static Path workspacePath(Path cwd, Path file) {
+        if (file == null || !file.isAbsolute()) return file;
+        Path supplied = cwd.toAbsolutePath().normalize();
+        if (!file.startsWith(supplied) || file.equals(supplied)) return file;
+        return file.subpath(supplied.getNameCount(), file.getNameCount());
+    }
+
     public static ObjectNode image(Path cwd, Path file) throws IOException {
+        return read(cwd, workspacePath(cwd, file));
+    }
+
+    static ObjectNode read(Path cwd, Path file) throws IOException {
         Path path;
         try {
             path = new Workspace(cwd, "read-only", null).resolve(file.toString(), false);

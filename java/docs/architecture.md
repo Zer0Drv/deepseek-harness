@@ -27,6 +27,12 @@ flowchart TD
 4. 上下文按约 24 万个序列化字符截取完整旧轮次。当前轮单独超出限制会失败。默认模型调用上限为 24 步。任务返回最终文本时才将本轮消息写入 SQLite。中断会放弃未提交历史，已完成的外部操作不会回滚。
 5. `web`、`sdk` 和 `acp` 默认只读。SDK 和 ACP 启动时可显式允许工作区写入，客户端必须逐次批准。调用侧通过中断运行线程提出取消。Java SPI、技能目录与外部进程由用户在命令行明确配置，启动时加载。
 
+## 可选能力
+
+使用 `headless --instructions` 附带工作区根目录的项目规范，或通过 `--file-references` 解析用户输入中的文件引用。文件内容会进入本轮记录，详情见[上下文](context.md)。[本地目标](goals.md)与[计划和待办](planning.md)按会话独立保存。项目说明、目标和待办都不能扩大内置工具的权限。
+
+[远程工作区](remote.md)通过已有的 OpenSSH 配置转接只读命令行、SDK 或 ACP。远端运行时由用户预装。详见[打包说明](packaging.md)。
+
 ## 并行工作流
 
 ```sh
@@ -42,6 +48,7 @@ java -jar dsh-cli/target/dsh-java.jar workflow --demo --parallelism 2 examples/r
 ```sh
 ./mvnw -B clean verify
 python3 scripts/test_cli.py -v
+python3 scripts/test_state.py -v
 node --test dsh-desktop/host.test.mjs
 ```
 

@@ -10,7 +10,7 @@ python3 scripts/package_local.py
 Windows PowerShell 使用以下命令。
 
 ```powershell
-.\\mvnw.cmd clean verify
+.\mvnw.cmd clean verify
 python scripts/package_local.py
 ```
 

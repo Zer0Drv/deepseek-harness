@@ -89,6 +89,29 @@ class AttachmentTest {
     }
 
     @Test
+    void acceptsWorkspaceAliasButNeverFollowsChildLinksOrParentSteps() throws Exception {
+        Path physical = Files.createDirectory(cwd.resolve("physical"));
+        Path alias = cwd.resolve("alias");
+        byte[] bytes = image("png", 1);
+        Files.write(physical.resolve("safe.png"), bytes);
+        Files.write(cwd.resolve("outside.png"), bytes);
+        Path child = physical.resolve("child.png");
+        try {
+            Files.createSymbolicLink(alias, physical);
+            Files.createSymbolicLink(child, cwd.resolve("outside.png"));
+        } catch (UnsupportedOperationException | IOException e) {
+            assumeTrue(false, "Symbolic links unavailable");
+        }
+        var block = Attachment.image(alias, alias.resolve("safe.png"));
+        assertArrayEquals(bytes, Base64.getDecoder().decode(block.at("/source/data").asText()));
+        var agent = new Agent(new Sessions(cwd.resolve("state")), new DemoModel());
+        assertEquals("[Demo] photo", agent.run(agent.create(alias), alias, "photo", alias.resolve("safe.png"), e -> {}));
+        assertThrows(IOException.class, () -> Attachment.image(alias, alias.resolve("child.png")));
+        assertThrows(IOException.class, () -> Attachment.image(alias, alias.resolve("../outside.png")));
+        assertThrows(IOException.class, () -> Attachment.image(alias, alias.resolve("dir/../safe.png")));
+    }
+
+    @Test
     void rejectsLinkedFiles() throws Exception {
         var source = Files.write(cwd.resolve("original.png"), image("png", 1));
         var link = cwd.resolve("link.png");

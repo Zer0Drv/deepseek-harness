@@ -33,6 +33,9 @@ COVERAGE = {
     'plugin-manager hmr': '受信任的本地 JAR 管理与热重载，见 plugins.md',
     'tool-workspace-dependencies': 'Cordis 插件经 Node 桥实际调用，见 plugins.md',
     'ssh': '受信任主机上预装的 Java 只读进程转接，模拟传输见 remote.md',
+    'agent-instructions file-reference file-reference-local': '显式附加项目说明和工作区文件，见 context.md',
+    'goal command-goal tool-goal': '本地目标状态、命令和工具，见 goals.md',
+    'pwsh-local tool-pwsh': 'PowerShell 7 单次交互审批和进程管理，见 tools.md',
     'workspace': '单个物理工作目录',
 }
 # Only map the precise client packages exercised by the original Web profile smoke.

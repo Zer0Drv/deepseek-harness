@@ -122,6 +122,23 @@ class StateTest(unittest.TestCase):
         self.assertEqual(compressed.read_bytes(), original.read_bytes())
         self.assertEqual(self.session("stats", *imported_session)["turns"], 3)
 
+    def test_opt_in_context_and_session_goals(self):
+        (self.workspace / "AGENTS.md").write_text("context-fixture", encoding="utf-8")
+        self.assertEqual(self.turn("show @marker.txt")["text"], "[Demo] show @marker.txt")
+        result = self.turn("--instructions", "--file-references", "--goals", "show @marker.txt")
+        self.assertIn("context-fixture", result["text"])
+        self.assertIn("sample file", result["text"])
+        args = ("--session-id", result["sessionId"])
+        def goal(*words):
+            return json.loads(self.cli("goal", *args, *words))["goal"]
+        self.assertIsNone(goal())
+        self.assertEqual(goal("Review the report")["objective"], "Review the report")
+        self.assertEqual(goal("pause")["phase"], "paused")
+        self.assertEqual(goal("resume")["phase"], "active")
+        self.assertIsNone(goal("clear"))
+        self.cli("headless", "--powershell", "--permission-mode", "danger-full-access", "task",
+                 rejected="interactive approval console")
+
     def test_plan_mode_persists_until_explicitly_disabled(self):
         first = self.turn("--plan-mode", "on", "/list")
         session = ("--session-id", first["sessionId"])
