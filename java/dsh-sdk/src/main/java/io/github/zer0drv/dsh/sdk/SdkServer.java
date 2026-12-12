@@ -75,10 +75,7 @@ public final class SdkServer extends JsonRpcEndpoint {
                 String sessionId = required(params, "sessionId");
                 if (sessions.containsKey(sessionId)) throw new IllegalArgumentException("Session already open");
                 var resumed = new Session(sessionId, sessionId);
-                for (var message : harness.history(sessionId, cwd)) {
-                    if (message.path("role").asText().equals("user") &&
-                            !message.at("/content/0/type").asText().equals("tool_result")) resumed.turn++;
-                }
+                resumed.turn = harness.turnCount(sessionId, cwd);
                 sessions.put(sessionId, resumed);
                 reply(id, object());
             }

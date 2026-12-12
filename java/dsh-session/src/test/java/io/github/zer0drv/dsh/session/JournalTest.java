@@ -112,6 +112,37 @@ class JournalTest {
         assertEquals(id, store().search(cwd, "don", 1).at("/0/id").asText());
     }
 
+    public static void main(String[] args) throws Exception {
+        Path dir = Path.of(args[0]);
+        try {
+            new Sessions(dir).archive(args[1], dir);
+        } catch (IOException busy) {
+            if (busy.getMessage().contains("already in progress")) return;
+            throw busy;
+        }
+        throw new AssertionError("A different process archived the active session");
+    }
+
+    @Test void anotherJvmCannotArchiveDuringATurn() throws Exception {
+        String id = store().create(cwd);
+        try (var lease = store().claim(id, cwd)) {
+            assertThrows(IOException.class, () -> store().archive(id, cwd));
+            String bin = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
+            var child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", bin).toString(),
+                    "-cp", System.getProperty("java.class.path"), JournalTest.class.getName(),
+                    cwd.toString(), id).inheritIO().start();
+            try {
+                assertTrue(child.waitFor(20, java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(0, child.exitValue());
+            } finally {
+                if (child.isAlive()) child.destroyForcibly();
+            }
+            store().append(id, cwd, toolTurn());
+        }
+        store().archive(id, cwd);
+        assertEquals(toolTurn(), store().replay(id, cwd));
+    }
+
     @Test void archiveIsIdempotentAndWorkspaceBound() throws Exception {
         String id = store().create(cwd);
         store().append(id, cwd, toolTurn());

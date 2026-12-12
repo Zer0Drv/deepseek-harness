@@ -28,6 +28,10 @@ class SdkServerTest {
             if (!id.equals("created")) throw new IllegalArgumentException("Unknown session");
             return MAPPER.createArrayNode();
         }
+        @Override public int turnCount(String id, Path cwd) throws Exception {
+            if (id.equals("after-failure")) return 2;
+            return Harness.super.turnCount(id, cwd);
+        }
         public String run(String id, Path cwd, String prompt, Consumer<ObjectNode> events) {
             prompts.add(prompt);
             if ("fail".equals(prompt)) throw new IllegalStateException("Sensitive details");
@@ -70,6 +74,23 @@ class SdkServerTest {
         assertEquals("completed", events.getLast().at("/data/reason/kind").asText());
         assertEquals("idle", frames.get(frames.indexOf(response(frames, 3)) - 1).at("/params/status").asText());
         assertEquals(response(frames, 4), frames.getLast());
+    }
+
+    @Test
+    void resumeUsesTheDurableAttemptCountEvenWhenMessagesWereRolledBack() throws Exception {
+        var frames = serve("""
+                {"jsonrpc":"2.0","id":1,"method":"initialize"}
+                {"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":"after-failure"}}
+                {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"after-failure","contentBlocks":[{"type":"text","text":"retry"}]}}
+                {"jsonrpc":"2.0","id":4,"method":"session/wait","params":{"sessionId":"after-failure"}}
+                {"jsonrpc":"2.0","id":5,"method":"shutdown"}
+                """);
+        assertTrue(response(frames, 2).has("result"));
+        var turns = frames.stream().map(n -> n.at("/params/event"))
+                .filter(e -> e.path("type").asText().startsWith("turn/"))
+                .map(e -> e.at("/data/turn").asInt()).toList();
+        assertEquals(List.of(3, 3), turns);
+        assertEquals(List.of("retry"), prompts);
     }
 
     @Test

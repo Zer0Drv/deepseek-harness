@@ -2,7 +2,7 @@
 
 桌面入口在独立的 Electron 窗口里运行 [DSH Java 的 Web 界面](web.md)。主进程拉起一个 Java 子进程，模型、内置工具和会话存储都由这个子进程负责。当前提供从源码启动的方式，需自行安装 JDK 21 和 Node.js 22.12 或更新版本。
 
-## 从项目根目录启动
+## 在仓库的 `java/` 目录启动
 
 ```sh
 ./mvnw package
@@ -21,7 +21,7 @@ npm --prefix dsh-desktop start -- --demo --cwd .
 
 - 未指定 `--home` 时，Java 服务使用 `DSH_JAVA_HOME` 或默认目录 `~/.dsh-java`。同一工作区、同一存储目录下的会话也能从命令行和 Web 端继续。
 - 在线模式先在进程环境中配置 `DEEPSEEK_API_KEY`，再去掉 `--demo`。请勿在命令行参数和源码中写入密钥。真实请求可能将工作区文件内容发给模型，详见[模型设置](llm.md)与[权限边界](tools.md)。
-- 当前沿用 Web 的只读工具配置。此版本没有打包 JRE、签名安装程序、自动更新服务或原版 Electron 插件兼容层。
+- 桌面端使用 Web 的只读工具配置，需独立安装 Java 21。随[平台命令行包](packaging.md)提供的运行时只供该包直接启动。桌面端尚未提供签名安装程序、自动更新服务和原版 Electron 插件兼容层。
 
 ## 本地连接
 

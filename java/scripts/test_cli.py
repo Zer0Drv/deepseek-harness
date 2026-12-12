@@ -151,7 +151,8 @@ class HeadlessTest(unittest.TestCase):
         failed = self.cli("Simulate rejection", rejected=True)
         self.assertEqual(len(self.http.requests), 1, "Do not retry HTTP 401")
         self.assertEqual(failed[-1]["text"], "")
-        self.cli("--session-id", failed[0]["sessionId"], "Try again")
+        retried = self.cli("--session-id", failed[0]["sessionId"], "Try again")
+        self.assertEqual([e["turn"] for e in retried if e.get("phase") == "turn_start"], [2])
         self.assertEqual(len(self.http.requests), 2)
         messages = self.http.requests[-1]["messages"]
         self.assertEqual(len(messages), 1)

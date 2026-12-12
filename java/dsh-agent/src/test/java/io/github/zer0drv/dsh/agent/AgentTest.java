@@ -32,6 +32,43 @@ class AgentTest {
         return blocks;
     }
 
+    @Test void failedAndCancelledTurnsAdvanceTheResumedAgentCounter() throws Exception {
+        var storage = new Sessions(dir);
+        var id = storage.create(dir);
+        var failed = agent((system, messages, tools, emit) -> { throw new IOException("connection closed"); }, 1);
+        assertThrows(IOException.class, () -> failed.run(id, dir, "fail", ignored -> {}));
+        storage.recordFailure(id, dir, true);
+        var resumed = agent(new DemoModel(), 2);
+        assertEquals(2, resumed.turnCount(id, dir));
+        assertTrue(resumed.history(id, dir).isEmpty());
+        var events = new ArrayList<ObjectNode>();
+        resumed.run(id, dir, "resume", events::add);
+        assertEquals(3, events.getFirst().get("turn").intValue());
+        assertEquals(3, events.getLast().get("turn").intValue());
+        assertEquals(3, storage.events(id, dir, 3, 1).at("/events/0/data/turn").intValue());
+        assertEquals(3, resumed.turnCount(id, dir));
+        assertEquals(1, storage.search(dir, "resume", 10).size());
+        assertTrue(storage.search(dir, "fail", 10).isEmpty());
+    }
+
+    @Test void activeAgentExcludesOtherLaunchersBeforeToolExecution() throws Exception {
+        var sessions = new Sessions(dir);
+        var id = sessions.create(dir);
+        var peer = agent(new DemoModel(), 1);
+        var runtime = agent((system, messages, tools, emit) -> {
+            assertThrows(IOException.class, () -> peer.run(id, dir, "overlap", ignored -> {}));
+            assertThrows(IOException.class, () -> sessions.archive(id, dir));
+            assertEquals(0, sessions.turnCount(id, dir));
+            return new DemoModel().complete(system, messages, tools, emit);
+        }, 2);
+        assertEquals("[Demo] hello", runtime.run(id, dir, "hello", ignored -> {}));
+        assertEquals(1, sessions.turnCount(id, dir));
+        sessions.archive(id, dir);
+        assertThrows(IOException.class, () -> peer.turnCount(id, dir));
+        sessions.restore(id, dir);
+        assertEquals(1, peer.turnCount(id, dir));
+    }
+
     @Test void unavailableToolGivesAnErrorToTheModelWithoutExecutingIt() throws Exception {
         var i = new AtomicInteger();
         Agent runtime = agent((system, messages, tools, out) -> {

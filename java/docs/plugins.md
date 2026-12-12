@@ -4,7 +4,7 @@ Headless 命令只在显式传入插件目录或 MCP 启动参数时加载扩展
 
 ## 使用 Java SPI
 
-1. 使用 JDK 21 编译插件，编译期依赖 `io.github.zer0drv:dsh-core` 和 Jackson。可以从项目根目录运行 `./mvnw -pl dsh-core -am install` 把本地版本装入 Maven 缓存。
+1. 使用 JDK 21 编译插件，编译期依赖 `io.github.zer0drv:dsh-core` 和 Jackson。可以从仓库的 `java/` 目录运行 `./mvnw -pl dsh-core -am install` 把本地版本装入 Maven 缓存。
 2. 提供实现 `io.github.zer0drv.dsh.core.Tool` 的公开类，包含无参构造方法。工具可选实现 `AutoCloseable`，卸载时释放资源。
 3. 在 JAR 的 `META-INF/services/io.github.zer0drv.dsh.core.Tool` 中按行填写实现类全名。将私有依赖打入同一个 JAR，避免在 Manifest 使用 `Class-Path`。
 4. 运行以下命令。请替换插件目录。

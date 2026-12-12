@@ -73,6 +73,7 @@ public final class Agent implements Harness {
     @Override public String create(Path cwd) throws Exception { return sessions.create(cwd); }
     @Override public String create(String id, Path cwd) throws Exception { return sessions.create(id, cwd); }
     @Override public ArrayNode history(String id, Path cwd) throws Exception { return sessions.history(id, cwd); }
+    @Override public int turnCount(String id, Path cwd) throws Exception { return sessions.turnCount(id, cwd); }
     @Override public ArrayNode list(Path cwd) throws Exception { return sessions.list(cwd); }
     @Override public ArrayNode archived(Path cwd) throws Exception { return sessions.archived(cwd); }
     @Override public ObjectNode events(String id, Path cwd, long after, int limit) throws Exception {
@@ -118,11 +119,10 @@ public final class Agent implements Harness {
                        TurnOptions options) throws Exception {
         if (prompt == null || prompt.isBlank()) throw new IllegalArgumentException("Prompt is empty");
         if (!active.add(id)) throw new IllegalStateException("A turn is already in progress for this session");
-        try {
+        try (var lease = sessions.claim(id, cwd)) {
             Path root = cwd.toRealPath();
             ArrayNode previous = history(id, root);
-            int turn = 1;
-            for (JsonNode message : previous) if (startsTurn(message)) turn++;
+            int turn = Math.incrementExact(turnCount(id, root));
             events.accept(status("turn_start", turn));
             String answer;
             try {

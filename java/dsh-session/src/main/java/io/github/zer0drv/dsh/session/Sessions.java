@@ -109,12 +109,39 @@ public final class Sessions {
         return inWorkspace(id, cwd, db -> SessionIndex.stats(db, id));
     }
 
+    /** Acquire before loading history, and hold through execution and the final commit. */
+    public SessionLease claim(String id, Path cwd) throws IOException {
+        return inWorkspace(id, cwd, db -> SessionLease.acquire(home, id));
+    }
+
+    /** Count durable turns, including failed turns with no committed model-visible messages. */
+    public int turnCount(String id, Path cwd) throws IOException {
+        String workspace = workspace(cwd);
+        return database(db -> {
+            try (var stmt = db.prepareStatement("""
+                    SELECT coalesce(c.turns,0) FROM sessions s LEFT JOIN counters c ON c.session_id=s.id
+                    WHERE s.id=? AND s.cwd=? AND NOT EXISTS (SELECT 1 FROM archives WHERE session_id=s.id)
+                    """)) {
+                stmt.setString(1, id);
+                stmt.setString(2, workspace);
+                try (var rows = stmt.executeQuery()) {
+                    if (!rows.next()) throw unavailable();
+                    return Math.toIntExact(rows.getLong(1));
+                }
+            }
+        });
+    }
+
     public void archive(String id, Path cwd) throws IOException {
-        setArchived(id, cwd, true);
+        try (var lease = claim(id, cwd)) {
+            setArchived(id, cwd, true);
+        }
     }
 
     public void restore(String id, Path cwd) throws IOException {
-        setArchived(id, cwd, false);
+        try (var lease = claim(id, cwd)) {
+            setArchived(id, cwd, false);
+        }
     }
 
     private void setArchived(String id, Path cwd, boolean archived) throws IOException {

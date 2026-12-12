@@ -13,6 +13,16 @@ public interface Harness {
     ArrayNode list(Path cwd) throws Exception;
     ArrayNode history(String id, Path cwd) throws Exception;
 
+    /** Recorded turn count. Journal-backed runtimes also count aborted and failed attempts. */
+    default int turnCount(String id, Path cwd) throws Exception {
+        int count = 0;
+        for (var message : history(id, cwd)) {
+            if ("user".equals(message.path("role").asText())
+                    && !"tool_result".equals(message.at("/content/0/type").asText())) count++;
+        }
+        return count;
+    }
+
     /** Page committed events strictly after the given sequence number. */
     default ObjectNode events(String id, Path cwd, long after, int limit) throws Exception {
         throw new UnsupportedOperationException("Event history unavailable");
