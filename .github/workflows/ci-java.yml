@@ -6,6 +6,12 @@ on:
   pull_request:
     paths: ['java/**', '.github/workflows/ci-java.yml', 'snapshots/session/**']
   workflow_dispatch:
+    inputs:
+      macos:
+        description: macOS runner architecture
+        type: choice
+        options: [macos-15-intel, macos-latest]
+        default: macos-15-intel
 defaults:
   run:
     working-directory: java
@@ -16,7 +22,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os:
+          - ubuntu-latest
+          - ${{ inputs.macos || 'macos-15-intel' }}
+          - windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
