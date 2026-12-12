@@ -23,6 +23,8 @@ test('the desktop wrapper owns the server port and lifecycle', () => {
   const args = javaArgs(['--demo', '--cwd', 'my project', '--max-steps', '8'], '/base');
   assert.deepEqual(args.slice(2), ['web', '--port', '0', '--no-open', '--shutdown-on-stdin-close',
     '--cwd', resolve('/base', 'my project'), '--demo', '--max-steps=8']);
+  assert.deepEqual(javaArgs(['--provider', 'openai', '--model', 'local-test']).slice(-2),
+    ['--provider=openai', '--model=local-test']);
   assert.throws(() => javaArgs(['--port', '8080']));
   assert.throws(() => javaArgs(['--permission-mode', 'workspace-write']));
 });

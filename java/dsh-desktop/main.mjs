@@ -88,6 +88,7 @@ async function main() {
     return;
   }
   delete process.env.DEEPSEEK_API_KEY;
+  delete process.env.OPENAI_API_KEY;
   const connection = await host.ready;
   if (closing) return;
   host.closed.then(() => finish('本地 Java 服务已退出，请重新启动应用。'));

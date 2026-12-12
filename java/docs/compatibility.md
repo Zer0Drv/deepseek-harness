@@ -21,6 +21,16 @@ java -cp dsh-cli/target/dsh-java.jar dsh-integration/Parity.java "$DSH_UPSTREAM"
 
 验证器会执行上游项目中的 TypeScript 代码，请只使用可信检出目录。测试过程使用临时数据库和独立文件夹，结束时清理测试数据，无需模型密钥。
 
+## 客户端与界面联合检查
+
+在受信任的 Linux 检出目录中，先在仓库根目录运行 `pnpm run build`，然后在 `java/` 目录构建可执行 JAR。准备好 Python 3.11+、`pydantic>=2.12,<3` 和 Playwright Chromium 浏览器后运行以下命令。使用系统的 Chromium 时，可通过 `CHROMIUM_EXECUTABLE` 指定可执行文件路径。
+
+```sh
+python3 scripts/verify_upstream.py
+```
+
+脚本使用同一仓库的 Python SDK、TypeScript SDK、ACP 客户端、Cordis 插件、会话解码器及 React 应用。它会启动本地测试服务和浏览器，清除子进程环境中的模型服务商配置，任一命令失败即停止。它不会调用在线模型，也不会安装依赖。
+
 ## 验证内容
 
 1. **历史记录往返。** 设置 `DSH_UPSTREAM` 后，Maven 构建会运行 `dsh-session` 的额外样本测试。可用 `./mvnw -pl dsh-session -am test` 单独运行。基准包含 V0 至 V4 的 407 份主会话与子会话记录，其中 V4 共 181 份。每份记录都要成功导入、逐字节取回原文件、从日志回放、核对模型回复与结果数量、导出为压缩 V4，并在重新导入后得到相同的 Java 消息。另有 12 项本地测试。
