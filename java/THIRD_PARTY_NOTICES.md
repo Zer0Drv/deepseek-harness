@@ -1,6 +1,6 @@
 # Notices
 
-DSH Java is an independent port based on [DeepSeek Harness](https://github.com/Zer0Drv/deepseek-harness/tree/ce7073d51254c26cd63b22a60835b8f948deb447), originally developed by DeepSeek. See LICENSE for the original MIT notice. The project does not imply endorsement by DeepSeek.
+DSH Java is an independent port based on [DeepSeek Harness](../README.md), originally developed by DeepSeek. See LICENSE for the original MIT notice. The project does not imply endorsement by DeepSeek.
 
 ## Executable JAR
 

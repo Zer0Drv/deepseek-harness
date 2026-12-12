@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write java/README.md
+/dsh-java:
+  en: 529c0f0ca5cfb5b3
+  zh: 96872f8634c24d39
+/dsh-java/run-locally:
+  en: 2b1583bb18e5d170
+  zh: fb5ee6d67dd25208
+/dsh-java/use-deepseek:
+  en: e06a6e9c4fa81fff
+  zh: 718c1b449a39a8af
+/dsh-java/features:
+  en: 23bd6ed4008a4a23
+  zh: 88b4a51a3bfd71f4
+/dsh-java/compatibility:
+  en: ae065afc9ba09167
+  zh: 0ec74f83e395270a

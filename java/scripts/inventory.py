@@ -1,8 +1,7 @@
-"""Inventory direct packages from the pinned, separately checked out source tree."""
+"""Inventory direct packages from this source checkout."""
 import argparse
 from pathlib import Path
 
-BASE = "ce7073d51254c26cd63b22a60835b8f948deb447"
 # A mapping lists related, tested behavior. A row never asserts complete API compatibility.
 COVERAGE = {
     'acp': 'ACP stdio 会话与取消，见 rpc.md',
@@ -38,7 +37,7 @@ def inventory(root):
     if len(paths) != 372:
         raise ValueError(f"Expected 372 direct packages, found {len(paths)}")
     print('# 迁移清单\n')
-    print(f'基准提交 [{BASE[:10]}](https://github.com/Zer0Drv/deepseek-harness/tree/{BASE})，涵盖 372 个直接工作区包。')
+    print('基准为[本仓库的工作区](../../packages/README.md)，涵盖 372 个直接工作区包。')
     print('“部分”仅表示已实现相关行为。未复用原版插件协议的独立客户端不计为已迁移的上游 UI 插件。\n')
     print('| 上游包目录 | 状态 | 可验证部分 |\n|---|---|---|')
     for file in paths:
